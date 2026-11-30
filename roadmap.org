@@ -15,11 +15,25 @@ check of =check.sh= (=rustup target add x86_64-pc-windows-gnu= and
 =mingw-w64-gcc= installed here) keeps it so. What each Linux-only part does
 elsewhere: doc "Platform".
 
-** 1. Confining the GUI's media decoders on Windows
-The GUI refuses to start without =bwrap= (doc "Sandboxing the media
-decoders"); =bwrap= and seccomp are Linux-only. Options to put to the user:
-an equivalent (AppContainer, job objects), or the previews that run a decoder
-switched off on Windows. A security decision: the user's.
+** 1. Decoding media in the web view off Linux
+Decided 28 November 2026 (user): off Linux, no decoder helper and no sandbox
+of our own. The web view's renderer (WebView2, WKWebView), confined by the
+browser engine itself, decodes everything: video posters drawn from a
+=<video>= into a =<canvas>=, PDF pages by PDF.js, the codec probe and
+=ffprobe= replaced by the media element itself. A video the web view cannot
+play gets no poster (it could not be played either). Linux keeps =bwrap= and
+the helpers.
+
+- [ ] a development switch making the Linux GUI decode in the web view, so
+  the gui-e2e scenarios run that path here; video posters drawn in the web
+  view, sent back to the GUI (token) and kept in the same cache;
+- [ ] PDF.js in a =sandbox= iframe of opaque origin (no token, CSP
+  =default-src 'none'=), fed the bytes by =postMessage=, giving back only
+  the page image: a PDF.js flaw then gets nothing, as a compromised poppler
+  in =bwrap= today. Doc "Why /fsraw never serves a document" to update (it
+  says a document goes through a sandboxed helper);
+- [ ] off Linux the GUI starts without =bwrap=; the web view's own
+  confinement checked the way that platform allows.
 
 ** 2. Behaviour that must be adapted, not only compiled
 - names kept as exact bytes (doc "Tree names") against Windows' UTF-16 names;
