@@ -21,6 +21,13 @@ struct Args {
     /// permanently disabled sandbox.
     #[arg(long)]
     allow_unsandboxed_webview: bool,
+    /// Decode media in the web view, as every system but Linux does, instead
+    /// of with the sandboxed helpers. For testing that path on Linux only:
+    /// WebKitGTK decodes in the process that runs the whole GUI, where a
+    /// missing plugin or a heavy stream crashes or freezes the window (doc
+    /// "Why a media file is not played on sight").
+    #[arg(long)]
+    decode_in_webview: bool,
 }
 
 fn main() {
@@ -29,5 +36,6 @@ fn main() {
         gui_port: args.gui_port,
         daemon_port: args.daemon_port,
         allow_unsandboxed_webview: args.allow_unsandboxed_webview,
+        decode_in_webview: args.decode_in_webview,
     });
 }

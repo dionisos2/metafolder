@@ -1,0 +1,9 @@
+title: $:/mf/gen/HTTP endpoint/POST /thumbnail
+catalog: HTTP endpoint
+target: POST /thumbnail
+summary: Served by the GUI.
+
+!! Reference
+
+|!Server |GUI |
+|!Handler |``thumbnail::keep`` |

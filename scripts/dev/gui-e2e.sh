@@ -52,10 +52,13 @@
 #   script-escape script-sizes script-workspaces errors picker refs hierarchy hierarchy-form prompt history
 #   keybindings keybindings-pick validate-keys open-with tab-close close-layout pick-button suggested-key config-files walk open-viewers
 #   edit-text slideshow context-menu open-tree-node shell-line shell-cwd repos-memory help-keys help-cursor hints zoom order user-commands
-#   settle macro clipboard saved-workspaces, and
+#   settle macro clipboard saved-workspaces posters, and
 #   devtools last (it takes the inspector the clicking scenarios drive).
 #   --unsandboxed  pass --allow-unsandboxed-webview to the GUI (a container
 #                  that forbids WebKit's sandbox; never on real data)
+#   --decode-in-webview  pass --decode-in-webview to the GUI: the web view
+#                  decodes media, as off Linux (doc "Decoding media in the web
+#                  view"); the posters scenario then checks that path
 #   --keep-logs    keep the work directory (daemon.log, gui.log) on exit
 #
 # Exit status: 0 iff every assertion passed.
@@ -66,12 +69,14 @@ cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)" || exit 2
 
 GUI_BIN="${METAFOLDER_BIN_DIR:-target/debug}/metafolder-gui"
 UNSANDBOXED=false
+IN_WEBVIEW=false
 KEEP_LOGS=false
 SCENARIOS=()
 for arg in "$@"; do
     case "$arg" in
         --unsandboxed) UNSANDBOXED=true ;;
         --keep-logs) KEEP_LOGS=true ;;
+        --decode-in-webview) IN_WEBVIEW=true ;;
         -h | --help) sed -n '3,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
         -*) echo "error: unknown option $arg" >&2; exit 2 ;;
         *) SCENARIOS+=("$arg") ;;
@@ -84,7 +89,7 @@ done
     || SCENARIOS=(undo-redo log-panel activity mass-delete duplicates duplicate-keep duplicate-walk orphans trash remove field-keys reconcile ignore sync repos list folder-list panel-txn reveal layout script script-escape script-sizes script-workspaces
         errors picker refs hierarchy hierarchy-form prompt history keybindings keybindings-pick validate-keys open-with tab-close close-layout
         pick-button suggested-key walk open-viewers edit-text slideshow context-menu open-tree-node shell-line shell-cwd repos-memory
-        help-keys help-cursor zoom refresh order user-commands settle macro paste clipboard saved-workspaces devtools)
+        help-keys help-cursor zoom refresh order user-commands settle macro paste clipboard saved-workspaces posters devtools)
 
 # shellcheck source=lib/daemon-fixture.sh
 . scripts/dev/lib/daemon-fixture.sh
@@ -213,6 +218,7 @@ PANEL
 
 gui_args=(--gui-port "$GUI_PORT" --daemon-port "$DF_PORT")
 $UNSANDBOXED && gui_args+=(--allow-unsandboxed-webview)
+$IN_WEBVIEW && gui_args+=(--decode-in-webview)
 # What the GUI runs (scripts) finds this mf first; the GUI itself tells it which
 # GUI and daemon to reach (doc "Scripting the GUI").
 WEBKIT_INSPECTOR_HTTP_SERVER="127.0.0.1:$INSPECTOR_PORT" \
@@ -2225,6 +2231,81 @@ scenario_open_viewers() {
     assert "open: Shift+Enter on an untracked file is refused" until_ok 10 \
         errs "no metarecord*"
     assert_eq "open: and no detail panel opened" message "$(right_type)"
+}
+
+# A grid of a video and a GIF gets their posters, kept in the repository's
+# cache: drawn by the helpers, or with --decode-in-webview by the web view and
+# handed back (doc "Decoding media in the web view"). The web view must not
+# keep a blank one: WebKitGTK in a container without a GPU hands a canvas no
+# video frame at all, and there only the GIF's poster is drawn.
+scenario_posters() {
+    if ! command -v ffmpeg >/dev/null; then
+        printf 'SKIP posters: needs ffmpeg (to make the video and the GIF)\n'
+        return 0
+    fi
+    local who=helpers least=2
+    if $IN_WEBVIEW; then
+        who="the web view"
+        least=1
+    fi
+    new_repo posters
+    ffmpeg -loglevel error -f lavfi -i testsrc=duration=2:size=160x120:rate=10 \
+        -c:v libvpx -pix_fmt yuv420p "$REPO_DIR/clip.webm" || die "ffmpeg webm"
+    ffmpeg -loglevel error -f lavfi -i testsrc=duration=1:size=80x60:rate=5 \
+        "$REPO_DIR/anim.gif" || die "ffmpeg gif"
+    local file uuid
+    for file in clip.webm anim.gif; do
+        uuid=$(record "$REPO_DIR/$file") || die "record $file"
+        df_mf metarecord -i "$uuid" field add note:string=poster >/dev/null || die "note"
+    done
+    run workspace:send "$WS" metarecord-list:query note=poster
+    show_panel left metarecord-list view:refresh metarecord-list
+    run metarecord-list:set mode grid
+    assert "posters: made by $who, kept in the repository" until_ok 20 \
+        posters_at_least "$least" "$REPO_DIR"
+    assert "posters: none of them blank" posters_at_least 0 "$REPO_DIR"
+}
+
+# posters_at_least <n> <repo> — the repository's thumbnail cache holds at least
+# n posters, and none is blank (every pixel transparent, or all one colour).
+posters_at_least() {
+    find "$2" -path '*/thumbnails/*.png' -print0 2>/dev/null | python3 -c '
+import struct, sys, zlib
+def pixels(path):
+    data = open(path, "rb").read()
+    pos, chunks = 8, {}
+    while pos < len(data):
+        size, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        chunks.setdefault(kind, b"")
+        chunks[kind] += data[pos + 8:pos + 8 + size]
+        pos += 12 + size
+    width, height, depth, colour = struct.unpack(">IIBB", chunks[b"IHDR"][:10])
+    if depth != 8 or colour not in (0, 2, 4, 6):
+        return None, None  # not what a canvas or ffmpeg writes: not judged
+    channels = {0: 1, 2: 3, 4: 2, 6: 4}[colour]
+    raw, stride, rows, prev = zlib.decompress(chunks[b"IDAT"]), width * channels, [], bytearray(width * channels)
+    for y in range(height):
+        kind, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for x in range(stride):
+            a = line[x - channels] if x >= channels else 0
+            b, c = prev[x], prev[x - channels] if x >= channels else 0
+            p = a + b - c
+            pred = [0, a, b, (a + b) // 2, a if abs(p - a) <= min(abs(p - b), abs(p - c)) else (b if abs(p - b) <= abs(p - c) else c)][kind]
+            line[x] = (line[x] + pred) & 255
+        rows.append(line)
+        prev = line
+    return channels, rows
+paths = [p for p in sys.stdin.read().split("\0") if p]
+for path in paths:
+    channels, rows = pixels(path)
+    if rows is None:
+        continue
+    alphas = {line[x] for line in rows for x in range(channels - 1, len(line), channels)} if channels in (2, 4) else {255}
+    colours = {bytes(line[x:x + channels]) for line in rows for x in range(0, len(line), channels)}
+    if alphas == {0} or len(colours) < 2:
+        sys.exit(1)
+sys.exit(0 if len(paths) >= int(sys.argv[1]) else 1)
+' "$1"
 }
 
 # doc "Jumping to an entry": `cursor:find file-manager walk` enters each directory

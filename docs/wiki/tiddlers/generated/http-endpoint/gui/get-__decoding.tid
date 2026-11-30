@@ -1,0 +1,9 @@
+title: $:/mf/gen/HTTP endpoint/GET /__decoding
+catalog: HTTP endpoint
+target: GET /__decoding
+summary: Served by the GUI.
+
+!! Reference
+
+|!Server |GUI |
+|!Handler |``a closure`` |

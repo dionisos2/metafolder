@@ -45,8 +45,17 @@ pub async fn serve(State(state): State<ServerState>, Query(params): Query<Params
     };
 
     let percent = state.video_thumbnail_percent;
-    let result =
-        tokio::task::spawn_blocking(move || thumbnails::generate(&path, &cache_dir, percent)).await;
+    // Where the web view decodes, no helper makes a poster: a missing one is
+    // drawn by the panel and handed back (`keep`).
+    let in_webview = state.decode_in_webview;
+    let result = tokio::task::spawn_blocking(move || {
+        if in_webview {
+            thumbnails::cached(&path, &cache_dir, percent)
+        } else {
+            thumbnails::generate(&path, &cache_dir, percent)
+        }
+    })
+    .await;
     match result {
         Ok(Ok(png)) => match tokio::fs::read(&png).await {
             Ok(bytes) => (
@@ -66,6 +75,46 @@ pub async fn serve(State(state): State<ServerState>, Query(params): Query<Params
         Ok(Err(ThumbError::Failed)) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+/// `POST /thumbnail?path=…` with a PNG body: a poster the web view drew (doc
+/// "Decoding media in the web view"), kept in the cache under the key a
+/// helper's poster would have. Refused where the helpers make the posters —
+/// one producer per cache — and for a file in no repository (nowhere to keep
+/// it). `204` once kept.
+pub async fn keep(
+    State(state): State<ServerState>,
+    Query(params): Query<Params>,
+    body: axum::body::Bytes,
+) -> Response {
+    use thumbnails::StoreError;
+    if !state.decode_in_webview {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(path) =
+        crate::fs_path::from_query(params.path.as_deref(), params.path_bytes.as_deref())
+    else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Some(cache_dir) = resolve_cache_dir(&state.daemon, &path, state.repo_list_cache_ttl).await
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let percent = state.video_thumbnail_percent;
+    let result =
+        tokio::task::spawn_blocking(move || thumbnails::store(&path, &cache_dir, percent, &body))
+            .await;
+    match result {
+        Ok(Ok(_)) => StatusCode::NO_CONTENT,
+        Ok(Err(StoreError::TooLarge)) => StatusCode::PAYLOAD_TOO_LARGE,
+        Ok(Err(StoreError::NotPng)) => StatusCode::BAD_REQUEST,
+        Ok(Err(StoreError::Thumb(ThumbError::Unsupported))) => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        Ok(Err(StoreError::Thumb(ThumbError::NotFound))) => StatusCode::NOT_FOUND,
+        Ok(Err(StoreError::Thumb(ThumbError::Failed))) | Err(_) => {
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    }
+    .into_response()
 }
 
 /// The thumbnail cache directory for `path`, or `None` when it is in no repo.

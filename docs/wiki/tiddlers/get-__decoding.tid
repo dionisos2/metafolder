@@ -1,0 +1,7 @@
+title: GET /__decoding
+tags: [[HTTP endpoint]] [[GUI file endpoints]]
+kind: reference
+audience: dev
+summary: Whether the web view decodes media, and where a video's poster is taken.
+
+Bodies, answers and errors: [[Decoding media in the web view]].

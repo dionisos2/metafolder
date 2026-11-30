@@ -1,8 +1,8 @@
 // Panel UI helpers (panel-shim/ui.js): DOM building and Value display,
 // shared by the built-in panel types (doc "The metafolder API").
 
-import { describe, expect, test, vi } from 'vitest';
-import { andQuery, el, field, fields, formatAge, frecency, formatScore, formatSize, formatValue, isPositionType, messageOf, valueEl, thumbnail, isThumbnailable, isVideoThumbnailable, fileTypeGlyph, looksLikeText, whereArg } from '../../panel-shim/ui.js';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { andQuery, el, field, fields, formatAge, frecency, formatScore, formatSize, formatValue, isPositionType, messageOf, valueEl, thumbnail, posterHooks, resetPosters, isThumbnailable, isVideoThumbnailable, fileTypeGlyph, looksLikeText, whereArg } from '../../panel-shim/ui.js';
 
 describe('whereArg', () => {
   test('asks where with an empty line: the default is the keybinding\'s', () => {
@@ -14,6 +14,12 @@ describe('whereArg', () => {
 });
 
 describe('thumbnail', () => {
+  // The helpers make the posters unless a test says the web view does.
+  beforeEach(() => {
+    resetPosters();
+    posterHooks.decoding = () => Promise.resolve({ in_webview: false, video_percent: 10 });
+  });
+
   test('isThumbnailable: only image extensions, case-insensitive', () => {
     expect(isThumbnailable('/a/photo.PNG')).toBe(true);
     expect(isThumbnailable('cat.jpeg')).toBe(true);
@@ -54,15 +60,17 @@ describe('thumbnail', () => {
     );
   });
 
-  test('a GIF poster failure degrades to the animated /fsraw original, then a glyph', () => {
+  test('a GIF poster failure degrades to the animated /fsraw original, then a glyph', async () => {
     const node = thumbnail('http://gui', '/a/anim.gif', { token: 't' });
     const host = document.createElement('div');
     host.append(node);
     // Poster unavailable (ffmpeg missing, or the file is outside any repo):
     // the animated original still beats a glyph.
     node.dispatchEvent(new Event('error'));
-    expect(node.getAttribute('src')).toBe(
-      `http://gui/fsraw?path=${encodeURIComponent('/a/anim.gif')}&token=t`,
+    await vi.waitFor(() =>
+      expect(node.getAttribute('src')).toBe(
+        `http://gui/fsraw?path=${encodeURIComponent('/a/anim.gif')}&token=t`,
+      ),
     );
     // The original failed too: the usual type-glyph fallback.
     node.dispatchEvent(new Event('error'));
@@ -70,12 +78,12 @@ describe('thumbnail', () => {
     expect(host.textContent).toBe('🖼️');
   });
 
-  test('a video poster failure falls straight back to the glyph', () => {
+  test('a video poster failure falls straight back to the glyph', async () => {
     const node = thumbnail('http://gui', '/a/clip.mkv');
     const host = document.createElement('div');
     host.append(node);
     node.dispatchEvent(new Event('error'));
-    expect(host.firstElementChild?.tagName).toBe('SPAN');
+    await vi.waitFor(() => expect(host.firstElementChild?.tagName).toBe('SPAN'));
     expect(host.textContent).toBe('🎬');
   });
 
@@ -113,6 +121,112 @@ describe('thumbnail', () => {
     expect(node.tagName).toBe('SPAN');
     expect(node.textContent).toBe('·');
     expect(node.className).toBe('icon');
+  });
+});
+
+// Off Linux the web view decodes (doc "Decoding media in the web view"): a
+// poster the server does not have is drawn in the page and handed back.
+describe('thumbnail, decoded in the web view', () => {
+  const png = () => new Blob(['png'], { type: 'image/png' });
+  let stored: Array<{ url: string; init: RequestInit }>;
+
+  beforeEach(() => {
+    resetPosters();
+    stored = [];
+    posterHooks.decoding = () => Promise.resolve({ in_webview: true, video_percent: 25 });
+    posterHooks.store = (url: string, init: RequestInit) => {
+      stored.push({ url, init });
+      return Promise.resolve();
+    };
+    URL.createObjectURL = vi.fn(() => 'blob:poster');
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  test('a missing video poster is drawn, shown, and handed back to the server', async () => {
+    const drawn: unknown[] = [];
+    posterHooks.draw = (kind: string, src: string, percent: number) => {
+      drawn.push([kind, src, percent]);
+      return Promise.resolve(png());
+    };
+    const node = thumbnail('http://gui', '/a/clip.mkv', { token: 't' });
+    node.dispatchEvent(new Event('error'));
+
+    await vi.waitFor(() => expect(node.getAttribute('src')).toBe('blob:poster'));
+    // Drawn from the file itself, at the configured position.
+    expect(drawn).toEqual([
+      ['video', `http://gui/fsraw?path=${encodeURIComponent('/a/clip.mkv')}&token=t`, 25],
+    ]);
+    // Kept with the header token, never one in the URL.
+    expect(stored).toHaveLength(1);
+    expect(stored[0].url).toBe(`http://gui/thumbnail?path=${encodeURIComponent('/a/clip.mkv')}`);
+    expect(stored[0].init.method).toBe('POST');
+    expect(stored[0].init.headers).toEqual({ Authorization: 'Bearer t' });
+    expect(stored[0].init.body).toBeInstanceOf(Blob);
+  });
+
+  test('a GIF is drawn as a still too', async () => {
+    const kinds: string[] = [];
+    posterHooks.draw = (kind: string) => {
+      kinds.push(kind);
+      return Promise.resolve(png());
+    };
+    const node = thumbnail('http://gui', '/a/anim.gif', { token: 't' });
+    node.dispatchEvent(new Event('error'));
+    await vi.waitFor(() => expect(node.getAttribute('src')).toBe('blob:poster'));
+    expect(kinds).toEqual(['image']);
+  });
+
+  test('a video the web view cannot draw gets its glyph, and is not tried again', async () => {
+    let tries = 0;
+    posterHooks.draw = () => {
+      tries += 1;
+      return Promise.resolve(null);
+    };
+    for (let round = 0; round < 2; round += 1) {
+      const host = document.createElement('div');
+      const node = thumbnail('http://gui', '/a/clip.wmv', { token: 't' });
+      host.append(node);
+      node.dispatchEvent(new Event('error'));
+      await vi.waitFor(() => expect(host.textContent).toBe('🎬'));
+    }
+    expect(tries).toBe(1);
+    expect(stored).toHaveLength(0);
+  });
+
+  test('a GIF the web view cannot draw still falls back to the animated original', async () => {
+    posterHooks.draw = () => Promise.resolve(null);
+    const node = thumbnail('http://gui', '/a/anim.gif', { token: 't' });
+    node.dispatchEvent(new Event('error'));
+    await vi.waitFor(() =>
+      expect(node.getAttribute('src')).toBe(
+        `http://gui/fsraw?path=${encodeURIComponent('/a/anim.gif')}&token=t`,
+      ),
+    );
+  });
+
+  test('a grid draws two posters at a time, not one per tile at once', async () => {
+    let running = 0;
+    let most = 0;
+    const release: Array<() => void> = [];
+    posterHooks.draw = () => {
+      running += 1;
+      most = Math.max(most, running);
+      return new Promise((resolve) => {
+        release.push(() => {
+          running -= 1;
+          resolve(png());
+        });
+      });
+    };
+    const nodes = [1, 2, 3, 4, 5].map((n) => thumbnail('http://gui', `/a/${n}.mp4`, { token: 't' }));
+    for (const node of nodes) node.dispatchEvent(new Event('error'));
+    await vi.waitFor(() => expect(release).toHaveLength(2));
+    while (release.length > 0) {
+      release.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await vi.waitFor(() => expect(nodes.every((n) => n.getAttribute('src') === 'blob:poster')).toBe(true));
+    expect(most).toBe(2);
   });
 });
 

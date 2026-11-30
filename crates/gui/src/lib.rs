@@ -73,6 +73,10 @@ pub struct Options {
     /// flag's help in `main.rs`). The media helpers stay sandboxed regardless:
     /// they fail closed on their own.
     pub allow_unsandboxed_webview: bool,
+    /// Decode media in the web view rather than with the sandboxed helpers
+    /// (doc "Decoding media in the web view"). What every other system does;
+    /// on Linux a development switch, so the tests run that path here.
+    pub decode_in_webview: bool,
 }
 
 /// Production notifier: forwards engine events to the WebView.
@@ -581,6 +585,7 @@ pub fn run(options: Options) {
                     bench,
                     repo_list_cache_ttl: settings.repo_list_cache_ttl(),
                     video_thumbnail_percent: settings.video_thumbnail_percent,
+                    decode_in_webview: options.decode_in_webview || cfg!(not(target_os = "linux")),
                 },
                 gui_token.clone(),
                 gui_port,

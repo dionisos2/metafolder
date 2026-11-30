@@ -142,6 +142,85 @@ fn probe_duration(path: &Path) -> Option<f64> {
     parse_duration(&String::from_utf8_lossy(&output.stdout))
 }
 
+/// Where the poster of `path` is (or would be) cached in `cache_dir`, and the
+/// file's kind — the key is the file's identity (path, mtime, size) and the
+/// poster position, so a changed file never gets its old poster. Fails when
+/// the file is missing or gets no poster.
+fn slot(path: &Path, cache_dir: &Path, video_percent: f64) -> Result<(PathBuf, Kind), ThumbError> {
+    // Existence first: a missing file is `NotFound`, not a wrong type.
+    let meta = std::fs::metadata(path).map_err(|_| ThumbError::NotFound)?;
+    if !meta.is_file() {
+        return Err(ThumbError::NotFound);
+    }
+    let kind = crate::file_kind::detect(path);
+    let Some(kind) = kind.filter(|kind| is_posterable(Some(*kind))) else {
+        return Err(ThumbError::Unsupported);
+    };
+    let mtime_ms = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|since| since.as_millis() as i128)
+        .unwrap_or(0);
+    Ok((cache_dir.join(cache_filename(path, mtime_ms, meta.len(), video_percent)), kind))
+}
+
+/// The cached poster of `path`, without making one: where the web view
+/// decodes (doc "Decoding media in the web view"), a missing poster is drawn
+/// by the panel, not by a helper. `NotFound` when none is cached.
+pub fn cached(path: &Path, cache_dir: &Path, video_percent: f64) -> Result<PathBuf, ThumbError> {
+    let (output, _) = slot(path, cache_dir, video_percent)?;
+    if output.is_file() {
+        Ok(output)
+    } else {
+        Err(ThumbError::NotFound)
+    }
+}
+
+/// The largest poster the web view may hand back. A 320-pixel-wide PNG weighs
+/// some hundred kilobytes; this leaves room for a very tall frame and no more.
+pub const MAX_POSTER_BYTES: usize = 4 * 1024 * 1024;
+
+/// Why a poster handed back by the web view is not kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreError {
+    /// The file is missing, or gets no poster ([`ThumbError`]).
+    Thumb(ThumbError),
+    /// The bytes are not a PNG.
+    NotPng,
+    /// More than [`MAX_POSTER_BYTES`].
+    TooLarge,
+}
+
+/// Keeps `png`, drawn by the web view, as the poster of `path` — the cache
+/// entry [`generate`] would have written, under the same key. Only a PNG is
+/// kept (the cache serves `image/png`, and anything else would be a way to
+/// put arbitrary bytes before the web view), written in a scratch directory and
+/// moved in,
+/// so a concurrent request never reads half of it.
+pub fn store(
+    path: &Path,
+    cache_dir: &Path,
+    video_percent: f64,
+    png: &[u8],
+) -> Result<PathBuf, StoreError> {
+    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    if png.len() > MAX_POSTER_BYTES {
+        return Err(StoreError::TooLarge);
+    }
+    let (output, _) = slot(path, cache_dir, video_percent).map_err(StoreError::Thumb)?;
+    if !png.starts_with(SIGNATURE) {
+        return Err(StoreError::NotPng);
+    }
+    let failed = StoreError::Thumb(ThumbError::Failed);
+    let scratch = crate::sandbox::Scratch::new(cache_dir).map_err(|_| failed)?;
+    std::fs::write(scratch.file("out.png"), png).map_err(|_| failed)?;
+    if !scratch.take("out.png", &output) {
+        return Err(failed);
+    }
+    Ok(output)
+}
+
 /// Returns the cached PNG path for `path`'s poster frame, generating it on a
 /// cache miss (with `ffmpeg` for a video, poppler for a document) and storing
 /// it in `cache_dir` (the resolved
@@ -152,23 +231,7 @@ fn probe_duration(path: &Path) -> Option<f64> {
 /// A video's poster is the frame at `video_percent` % of its duration
 /// (`[settings] video-thumbnail-percent`); a GIF's stays near its start.
 pub fn generate(path: &Path, cache_dir: &Path, video_percent: f64) -> Result<PathBuf, ThumbError> {
-    // Existence first: a missing file is `NotFound`, not a wrong type.
-    let meta = std::fs::metadata(path).map_err(|_| ThumbError::NotFound)?;
-    if !meta.is_file() {
-        return Err(ThumbError::NotFound);
-    }
-    let kind = crate::file_kind::detect(path);
-    if !is_posterable(kind) {
-        return Err(ThumbError::Unsupported);
-    }
-    let mtime_ms = meta
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|since| since.as_millis() as i128)
-        .unwrap_or(0);
-
-    let output = cache_dir.join(cache_filename(path, mtime_ms, meta.len(), video_percent));
+    let (output, kind) = slot(path, cache_dir, video_percent)?;
     if output.is_file() {
         return Ok(output);
     }
@@ -182,8 +245,8 @@ pub fn generate(path: &Path, cache_dir: &Path, video_percent: f64) -> Result<Pat
     // A document's first page, or a video frame — the retry at seek 0 covers a
     // clip shorter than the first offset.
     let produced = match kind {
-        Some(Kind::Document) => crate::documents::render_poster(path, &temp),
-        Some(Kind::Video) => video_seeks(probe_duration(path), video_percent)
+        Kind::Document => crate::documents::render_poster(path, &temp),
+        Kind::Video => video_seeks(probe_duration(path), video_percent)
             .iter()
             .any(|seek| run_ffmpeg(path, &temp, seek)),
         _ => run_ffmpeg(path, &temp, "1") || run_ffmpeg(path, &temp, "0"),

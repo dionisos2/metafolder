@@ -67,6 +67,10 @@ pub struct ServerState {
     /// Where a video's poster frame is taken, in percent of its duration
     /// (config.toml `[settings] video-thumbnail-percent`).
     pub video_thumbnail_percent: f64,
+    /// Whether the web view decodes media itself rather than the sandboxed
+    /// helpers (doc "Decoding media in the web view"): always off Linux, and on
+    /// Linux under `--decode-in-webview`.
+    pub decode_in_webview: bool,
 }
 
 pub fn build_router(state: ServerState) -> Router {
@@ -132,10 +136,22 @@ pub fn build_router(state: ServerState) -> Router {
             }),
         )
         .route("/__media-probe", get(media_probe))
+        .route(
+            "/__decoding",
+            get(|axum::extract::State(state): axum::extract::State<ServerState>| async move {
+                axum::Json(serde_json::json!({
+                    "in_webview": state.decode_in_webview,
+                    "video_percent": state.video_thumbnail_percent,
+                }))
+            }),
+        )
         .route("/panel/{name}/{*path}", get(panel_assets::serve))
         .route("/docs/{*path}", get(docs::serve))
         .route("/fsraw", get(fsraw::serve).layer(map_response(fsraw::inert)))
-        .route("/thumbnail", get(thumbnail::serve).layer(map_response(fsraw::inert)))
+        .route(
+            "/thumbnail",
+            get(thumbnail::serve).post(thumbnail::keep).layer(map_response(fsraw::inert)),
+        )
         .route("/document", get(document::page).layer(map_response(fsraw::inert)))
         .route("/document/info", get(document::info))
         .route("/gui/workspaces", get(gui_api::list_workspaces).post(gui_api::create_workspace))
@@ -226,8 +242,9 @@ async fn require_loopback_host(
 /// Routes that expose file contents or drive the GUI, and so require the
 /// session token. Everything else (panel code, styles, sink availability) is
 /// open. `/fsraw`, `/thumbnail`, `/document*` and `/__media-probe` accept the token as a
-/// `?token=` query parameter (they are loaded as `<img>/<video>` `src` or via
-/// a simple GET that cannot set a header); the rest require the header.
+/// `?token=` query parameter on a read (they are loaded as `<img>/<video>` `src`
+/// or via a simple GET that cannot set a header); the rest, and every write,
+/// require the header.
 fn is_protected(path: &str) -> bool {
     matches!(path, "/fsraw" | "/thumbnail" | "/document" | "/document/info" | "/__media-probe")
         || path.starts_with("/gui/")
@@ -259,7 +276,10 @@ async fn require_token(
         .map(|provided| metafolder_core::auth::constant_time_eq(provided, &token))
         .unwrap_or(false);
 
-    if !authorized && accepts_query_token(path) {
+    // Only a read takes the token from the URL (an `<img>` cannot send a
+    // header); a write comes from a fetch, which can.
+    let read = matches!(*request.method(), axum::http::Method::GET | axum::http::Method::HEAD);
+    if !authorized && read && accepts_query_token(path) {
         authorized = request
             .uri()
             .query()

@@ -78,6 +78,7 @@ async fn setup_with_daemon(daemon_url: &str) -> Ctx {
         bench: bench.clone(),
         repo_list_cache_ttl: std::time::Duration::from_secs(3),
         video_thumbnail_percent: 10.0,
+        decode_in_webview: false,
     };
     Ctx {
         _guard: guard,

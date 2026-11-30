@@ -142,6 +142,13 @@ than breaking them.
   (`check-deps.sh --headless`). It still needs `node`, which renders the documentation.
 
 ### Added
+- **Posters drawn by the web view** (doc "Decoding media in the web view"): off
+  Linux no helper decodes a file; a video's or a GIF's poster is drawn in the
+  page and kept in the repository's cache (`POST /thumbnail`, `GET
+  /__decoding`). On Linux, `metafolder-gui --decode-in-webview` takes that
+  path, for testing; `scripts/dev/gui-e2e.sh --decode-in-webview posters`.
+  The `?token=` form of the session token is now honoured on reads only.
+
 - **A release archive** (doc "Building a release"): `make release` writes
   `dist/metafolder-<version>-<target>.tar.gz` — every program, the shipped
   defaults and an `install.sh` that installs them without a source checkout,

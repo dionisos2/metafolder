@@ -1,0 +1,49 @@
+title: Decoding media in the web view
+tags: Security [[viewer panel]]
+kind: reference
+audience: dev
+aliases: decode-in-webview webview-posters
+summary: Off Linux no helper decodes a file: the web view draws a video's or a GIF's poster itself and hands it back to the GUI's cache. On Linux, a development switch.
+
+On Linux, every decoder of a file the user did not vouch for runs out of the GUI, in
+`bwrap` ([[Sandboxing the media decoders]]). That sandbox is Linux's. Elsewhere the GUI
+runs no decoder of its own: the ''web view'' decodes, in its renderer process, which
+the browser engine confines by itself — WebView2 (Chromium) on Windows, WKWebView on
+macOS (decided 28 November 2026, user; `roadmap.org`).
+
+!! Posters
+
+`GET /thumbnail` then serves only a poster already in the cache, and answers `404`
+for the rest: no helper runs. On that error, `thumbnail()` of `/__ui.js`:
+
+# asks `GET /__decoding` once — `{in_webview, video_percent}`; where the helpers decode, the tile falls back as before (a glyph; a GIF's animated original first);
+# loads the file from `/fsraw` CORS-enabled (`crossOrigin`, which the GUI server grants the shell's origin), into a detached `<video>` — the frame at `video_percent` % of the duration, else the first — or an `Image` for a GIF;
+# draws it on a canvas 320 px wide, and shows it;
+# hands the PNG back: `POST /thumbnail?path=…`, the token in the header. The server keeps it under the key a helper's poster would have (the file's path, modification time and size), so a changed file is drawn again.
+
+Two posters are drawn at a time, each element torn down after it. A file the web view
+could not draw — a codec it lacks: WebView2 plays no AVI or WMV — is not tried again
+during the session, and keeps its glyph; it could not be played either.
+
+A frame that comes out ''blank'', every pixel transparent, is no poster. WebKitGTK
+without a GPU (the development container) hands a canvas no video frame at all, read
+after `seeked`, after playing, or through `createImageBitmap`; kept, the blank would
+stand for the poster from then on.
+
+`POST /thumbnail` takes a PNG of at most 4 MiB, for a file that gets a poster, inside a
+loaded repository: `204` once kept; `400` not a PNG, `413` too large, `415` a file
+without a poster, `404` no such file or no repository. Where the helpers decode, it is
+`403`: one producer per cache. Like every write, it takes the token in the header only
+([[Session tokens]]).
+
+!! On Linux: a development switch
+
+`metafolder-gui --decode-in-webview` takes the same path on Linux, so it can be tested
+here: `scripts/dev/gui-e2e.sh --decode-in-webview posters` ([[Testing the GUI end to end]]). Not for use: WebKitGTK decodes in the one process that runs the whole GUI,
+where a missing plugin or a heavy stream crashes or freezes the window ([[Why a media file is not played on sight]]). And it tests the GUI's side only: what WebView2 and
+WKWebView draw is checked on those systems.
+
+!! Not yet
+
+* A PDF's pages, by PDF.js in an isolated frame: until then, off Linux a PDF tile shows its glyph.
+* The GUI still refuses to start without `bwrap` ([[Platform]]).

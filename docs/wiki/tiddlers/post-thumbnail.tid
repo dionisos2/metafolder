@@ -1,0 +1,7 @@
+title: POST /thumbnail
+tags: [[HTTP endpoint]] [[GUI file endpoints]]
+kind: reference
+audience: dev
+summary: Keeps a poster the web view drew.
+
+Bodies, answers and errors: [[Decoding media in the web view]].

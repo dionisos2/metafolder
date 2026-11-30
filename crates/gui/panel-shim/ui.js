@@ -295,23 +295,242 @@ export function thumbnail(guiServer, handle, options = {}) {
   if (!path) return glyph(fileGlyph);
   const gif = extensionOf(path) === 'gif';
   const image = isThumbnailable(path);
-  if (image || isVideoThumbnailable(path) || isDocumentThumbnailable(path)) {
+  const video = isVideoThumbnailable(path);
+  if (image || video || isDocumentThumbnailable(path)) {
     const endpoint = image && !gif ? 'fsraw' : 'thumbnail';
     const auth = token ? `&token=${encodeURIComponent(token)}` : '';
+    const raw = `${guiServer}/fsraw?${pathQuery(handle)}${auth}`;
     const img = el('img', {
       loading: 'lazy',
       src: `${guiServer}/${endpoint}?${pathQuery(handle)}${auth}`,
     });
     const glyphFallback = () => img.replaceWith(glyph(fileTypeGlyph(path, fileGlyph)));
-    img.onerror = !gif
+    const fallback = !gif
       ? glyphFallback
       : () => {
           img.onerror = glyphFallback;
-          img.src = `${guiServer}/fsraw?${pathQuery(handle)}${auth}`;
+          img.src = raw;
         };
+    // The server has no poster: where the web view decodes, draw one here
+    // (doc "Decoding media in the web view"); elsewhere the helper failed.
+    img.onerror =
+      video || gif
+        ? () => {
+            img.onerror = fallback;
+            void webviewPoster(guiServer, handle, token, video ? 'video' : 'image', raw).then(
+              (url) => {
+                if (url === null) {
+                  fallback();
+                  return;
+                }
+                img.addEventListener('load', () => URL.revokeObjectURL(url), { once: true });
+                img.src = url;
+              },
+            );
+          }
+        : fallback;
     return img;
   }
   return glyph(fileTypeGlyph(path, fileGlyph));
+}
+
+/**
+ * Who decodes, and where a video's poster is taken (`GET /__decoding`).
+ * @typedef {{in_webview: boolean, video_percent: number}} Decoding
+ */
+
+/**
+ * The seams of poster drawing, replaced by the unit tests (jsdom has no media
+ * decoding nor canvas): what `GET /__decoding` says, how a poster is drawn
+ * (`drawPoster`), and how it is handed back.
+ */
+export const posterHooks = {
+  /** @param {string} guiServer @returns {Promise<Decoding>} */
+  decoding: (guiServer) =>
+    fetch(`${guiServer}/__decoding`).then((response) => {
+      if (!response.ok) throw new Error(`/__decoding: ${response.status}`);
+      return /** @type {Promise<Decoding>} */ (response.json());
+    }),
+  /** @type {(kind: string, src: string, percent: number) => Promise<Blob|null>} */
+  draw: (kind, src, percent) => drawPoster(kind, src, percent),
+  /** @param {string} url @param {RequestInit} init @returns {Promise<unknown>} */
+  store: (url, init) => fetch(url, init),
+};
+
+/** How many posters are drawn at once: each holds a decoder. */
+const POSTER_DRAWS = 2;
+
+/** @type {Promise<Decoding>|null} */
+let decodingAnswer = null;
+/** Files whose poster the web view could not draw, not tried again. */
+let undrawable = new Set();
+let drawing = 0;
+/** @type {Array<() => void>} */
+let waiting = [];
+
+/** Forgets what the poster drawing learnt (tests). */
+export function resetPosters() {
+  decodingAnswer = null;
+  undrawable = new Set();
+  drawing = 0;
+  waiting = [];
+}
+
+/**
+ * Draws the poster of a file the server has none for, when the web view is
+ * the one that decodes, and hands it back to the server's cache (`POST
+ * /thumbnail`, the token in the header). A URL of the poster to show, or null
+ * when there is none to draw: the helpers decode, or the web view cannot.
+ *
+ * @param {string} guiServer
+ * @param {string|{text: string, bytes: string}} handle
+ * @param {string} token
+ * @param {'video'|'image'} kind
+ * @param {string} raw the file's `/fsraw` URL
+ * @returns {Promise<string|null>}
+ */
+async function webviewPoster(guiServer, handle, token, kind, raw) {
+  const path = pathText(handle);
+  let decoding;
+  try {
+    decodingAnswer ??= posterHooks.decoding(guiServer);
+    decoding = await decodingAnswer;
+  } catch {
+    decodingAnswer = null;
+    return null;
+  }
+  if (!decoding.in_webview || undrawable.has(path)) return null;
+  // A loop: a caller arriving as a slot frees may take it before the woken one.
+  while (drawing >= POSTER_DRAWS) await new Promise((resolve) => waiting.push(() => resolve(null)));
+  drawing += 1;
+  let blob = null;
+  try {
+    blob = await posterHooks.draw(kind, raw, decoding.video_percent);
+  } catch {
+    blob = null;
+  } finally {
+    drawing -= 1;
+    waiting.shift()?.();
+  }
+  if (!blob) {
+    undrawable.add(path);
+    return null;
+  }
+  void Promise.resolve(
+    posterHooks.store(`${guiServer}/thumbnail?${pathQuery(handle)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: blob,
+    }),
+  ).catch(() => {});
+  return URL.createObjectURL(blob);
+}
+
+/** Width of a poster drawn here: the helpers' (`thumbnails.rs`). */
+const POSTER_WIDTH = 320;
+
+/** How long one poster may take before it is given up. */
+const POSTER_TIMEOUT_MS = 20_000;
+
+/**
+ * Resolves on `event`, rejects on `error` or after the timeout.
+ * @param {EventTarget} target @param {string} event
+ */
+function once(target, event) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => done(new Error(`no ${event}`)), POSTER_TIMEOUT_MS);
+    /** @param {Error|null} error */
+    const done = (error) => {
+      clearTimeout(timer);
+      target.removeEventListener(event, ok);
+      target.removeEventListener('error', failed);
+      if (error) reject(error);
+      else resolve(null);
+    };
+    const ok = () => done(null);
+    const failed = () => done(new Error(`error before ${event}`));
+    target.addEventListener(event, ok);
+    target.addEventListener('error', failed);
+  });
+}
+
+/**
+ * The PNG of what `source` shows, scaled to the poster width; null when it
+ * shows nothing — not even a frame that came out blank, every pixel
+ * transparent, as WebKitGTK draws a video where it cannot read its frames
+ * back (no GPU): kept, it would stand for the poster from then on.
+ * @param {CanvasImageSource} source @param {number} width @param {number} height
+ * @returns {Promise<Blob|null>}
+ */
+function frame(source, width, height) {
+  if (!(width > 0 && height > 0)) return Promise.resolve(null);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.min(POSTER_WIDTH, width);
+  canvas.height = Math.max(1, Math.round((height * canvas.width) / width));
+  const context = canvas.getContext('2d');
+  if (!context) return Promise.resolve(null);
+  context.drawImage(source, 0, 0, canvas.width, canvas.height);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  let shown = false;
+  for (let alpha = 3; alpha < data.length && !shown; alpha += 4) shown = data[alpha] > 0;
+  if (!shown) return Promise.resolve(null);
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+}
+
+/**
+ * Draws a poster in the web view: a video's frame at `percent` % of its
+ * duration (its first frame when that shows nothing), a GIF's first frame.
+ * The file is loaded CORS-enabled (`crossOrigin`), which the GUI server
+ * grants the shell, so the canvas can be read back. Every element is torn
+ * down before returning (doc "Why a media file is not played on sight").
+ *
+ * @param {string} kind 'video' or 'image'
+ * @param {string} src the file's `/fsraw` URL
+ * @param {number} percent
+ * @returns {Promise<Blob|null>}
+ */
+export async function drawPoster(kind, src, percent) {
+  if (kind === 'image') {
+    const picture = new Image();
+    picture.crossOrigin = 'anonymous';
+    picture.src = src;
+    try {
+      await picture.decode();
+      return await frame(picture, picture.naturalWidth, picture.naturalHeight);
+    } catch {
+      return null;
+    } finally {
+      picture.removeAttribute('src');
+    }
+  }
+  const video = document.createElement('video');
+  video.muted = true;
+  video.preload = 'metadata';
+  video.crossOrigin = 'anonymous';
+  try {
+    const loaded = once(video, 'loadeddata');
+    video.src = src;
+    await loaded;
+    const duration = video.duration;
+    const first = Number.isFinite(duration) && duration > 0 ? (duration * percent) / 100 : 1;
+    for (const at of [first, 0]) {
+      if (Number.isFinite(duration) && at > duration) continue;
+      if (video.currentTime !== at) {
+        const seeked = once(video, 'seeked');
+        video.currentTime = at;
+        await seeked;
+      }
+      const poster = await frame(video, video.videoWidth, video.videoHeight);
+      if (poster) return poster;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
 }
 
 /**

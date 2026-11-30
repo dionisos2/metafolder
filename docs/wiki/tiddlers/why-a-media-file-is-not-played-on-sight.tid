@@ -12,6 +12,11 @@ go wrong there, none of which reaches the page as an `error` event.
 * ''A missing decoder or demuxer crashes it too'', before any event, and the window freezes for seconds. Knowing that the outputs exist says nothing of one file. Hence `GET /__media-probe`: `gst-discoverer-1.0` reads the file's streams and names the missing plugins without building the pipeline.
 * ''A pipeline can stall with every decoder present'': a software decoder, no GPU, a heavy stream. The window stops repainting and takes no key. A script that shows one file per question builds and drops a pipeline at each, and met this every time.
 
+These are WebKitGTK's, which decodes with GStreamer inside the page's own process:
+the rule below is Linux's. WebView2 and WKWebView decode out of the page, and a codec
+they lack is an `error` event; there the web view draws posters by building an element
+([[Decoding media in the web view]]).
+
 No check answers the third. So the [[viewer panel]] builds nothing when it shows a
 media file: a poster rendered out of process, and the element only on
 `viewer:play-pause` or a click ([[Media preview]]). The checks moved to that moment;

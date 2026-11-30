@@ -7,19 +7,21 @@ summary: The routes of the GUI's server that hand files to panels — /fsraw, /t
 
 Served by the GUI's own server on the loopback (`crates/gui/src/server/`), for panels:
 the web view cannot read a local file. All but `/__media-support` need the session
-token, and accept it as `?token=` — an `<img>` or `<video>` source cannot send a
-header ([[Session tokens]]). The file is an absolute path: `path` is its text, taken
+token, and accept it as `?token=` on a read — an `<img>` or `<video>` source cannot
+send a header ([[Session tokens]]); `POST /thumbnail` takes it in the header only. The file is an absolute path: `path` is its text, taken
 as its own bytes, or `path_bytes` its bytes in hex, for a path that is not text — the
 handle the panels hold ([[Tree names]], [[The metafolder API]]). `pathQuery` of
 `/__ui.js` writes the one that fits.
 
 |!Route |!Answers |
 |<<cmd "GET /fsraw">> `?path=` |the file's bytes, with `Range` support (seeking in a video, the first bytes of a text) |
-|<<cmd "GET /thumbnail">> `?path=` |a still PNG, 320 px wide: a frame of a video, the first frame of a GIF (`ffmpeg`), the first page of a PDF (poppler) |
+|<<cmd "GET /thumbnail">> `?path=` |a still PNG, 320 px wide: a frame of a video, the first frame of a GIF (`ffmpeg`), the first page of a PDF (poppler); where the web view decodes, only one already cached |
 |<<cmd "GET /document">> `?path=&page=N&dpi=D` |page `N` (from 1) of a PDF as a PNG; `dpi` clamped to 20–600, 150 when absent |
 |<<cmd "GET /document/info">> `?path=` |`{"pages": n}` |
 |<<cmd "GET /__media-support">> |`{audio, video, missing}` — whether the output elements WebKit needs exist |
 |<<cmd "GET /__media-probe">> `?path=` |`{missing, slow}` — the decoders this file lacks, or a warning that the one it would get is too slow |
+|<<cmd "POST /thumbnail">> `?path=` |keeps a poster the web view drew, where it decodes ([[Decoding media in the web view]]) |
+|<<cmd "GET /__decoding">> |`{in_webview, video_percent}` — who decodes |
 
 The panels reach them through `thumbnail()` of `/__ui.js` and the [[viewer panel]]
 ([[The metafolder API]]).

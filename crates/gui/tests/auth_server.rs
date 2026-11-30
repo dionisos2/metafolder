@@ -32,6 +32,7 @@ fn setup() -> (tempfile::TempDir, axum::Router) {
         bench: Arc::new(server::bench::BenchBuffer::new()),
         repo_list_cache_ttl: std::time::Duration::from_secs(3),
         video_thumbnail_percent: 10.0,
+        decode_in_webview: false,
     };
     let router = server::build_router_authenticated(state, TOKEN.into(), PORT);
     (dir, router)
@@ -112,6 +113,28 @@ async fn document_routes_require_a_token() {
         let allowed = format!("{uri}&token={TOKEN}");
         assert_ne!(status(&router, &allowed, None).await, StatusCode::UNAUTHORIZED);
     }
+}
+
+/// Writing a poster takes the header, never `?token=`: a token in a URL may
+/// be read where the URL goes (doc "Session tokens"), and only a fetch writes
+/// — it can always send the header.
+#[tokio::test]
+async fn a_poster_is_written_with_the_header_token_only() {
+    let (_guard, router) = setup();
+    let post = |uri: String, authorization: Option<String>| {
+        let router = router.clone();
+        async move {
+            let mut builder =
+                Request::builder().method("POST").uri(uri).header("host", "127.0.0.1:7524");
+            if let Some(value) = authorization {
+                builder = builder.header("authorization", value);
+            }
+            router.oneshot(builder.body(Body::empty()).unwrap()).await.unwrap().status()
+        }
+    };
+    let uri = "/thumbnail?path=/tmp/a.mp4".to_string();
+    assert_eq!(post(format!("{uri}&token={TOKEN}"), None).await, StatusCode::UNAUTHORIZED);
+    assert_ne!(post(uri, Some(format!("Bearer {TOKEN}"))).await, StatusCode::UNAUTHORIZED);
 }
 
 /// A request as a web page would send it: `Host` and `Origin` set.

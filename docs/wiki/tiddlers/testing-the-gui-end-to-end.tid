@@ -12,7 +12,7 @@ wrapper. A command misnamed in the shell, or an argument the wrapper never recei
 passes both. `scripts/dev/gui-e2e.sh` runs that chain for real:
 
 ```
-scripts/dev/gui-e2e.sh [--unsandboxed] [--keep-logs] [scenario...]
+scripts/dev/gui-e2e.sh [--unsandboxed] [--decode-in-webview] [--keep-logs] [scenario...]
 ```
 
 It boots an isolated daemon — the fixture the shipped scripts' integration tests use:
@@ -121,7 +121,7 @@ message of the command before it.
 It needs the binaries and the frontend built ([[Building]]), the configuration
 installed (the GUI reads its panels from it — [[Updating the configuration]]), and
 `Xvfb` or a display; the keyboard scenarios need `Xvfb`, `xdotool` and `node`. `--unsandboxed` passes `--allow-unsandboxed-webview`, for a container that
-forbids WebKit's sandbox ([[Sandboxing the media decoders]]). A full run takes about three
+forbids WebKit's sandbox ([[Sandboxing the media decoders]]). `--decode-in-webview` passes the GUI's own, so the web view decodes as off Linux; the `posters` scenario checks either path ([[Decoding media in the web view]]). A full run takes about three
 minutes on an idle machine. It is not part of `scripts/dev/check.sh`, which runs
 without a display. `METAFOLDER_BIN_DIR` (default `target/debug`) names the directory of
 the binaries; [[Measuring coverage]] points it at instrumented ones, and the run ends

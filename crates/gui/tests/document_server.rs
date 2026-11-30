@@ -92,6 +92,7 @@ fn router_for(daemon_url: String, config_dir: &Path) -> axum::Router {
         // TTL these tests would read each other's stub daemons.
         repo_list_cache_ttl: std::time::Duration::ZERO,
         video_thumbnail_percent: 10.0,
+        decode_in_webview: false,
     };
     server::build_router(state)
 }
