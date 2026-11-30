@@ -403,7 +403,7 @@ async function webviewPoster(guiServer, handle, token, kind, raw) {
   // A loop: a caller arriving as a slot frees may take it before the woken one.
   while (drawing >= POSTER_DRAWS) await new Promise((resolve) => waiting.push(() => resolve(null)));
   drawing += 1;
-  let blob = null;
+  let blob;
   try {
     blob = await posterHooks.draw(kind, raw, decoding.video_percent);
   } catch {
