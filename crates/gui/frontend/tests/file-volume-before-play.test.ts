@@ -182,6 +182,23 @@ describe('viewer panel — the volume is set before playback, not after', () => 
     expect(p.video()?.volume).toBeCloseTo(0.9);
   });
 
+  // Where the web view decodes (doc "Decoding media in the web view") no probe
+  // runs before the element: the element is what says a file cannot play.
+  test('a file the element cannot play is named with its reason', async () => {
+    const p = await mountPanel('/music/clip.mp4');
+    await p.run('viewer:play-pause');
+    const video = p.video()!;
+    Object.defineProperty(video, 'error', {
+      value: { code: 4, message: 'DEMUXER_ERROR_NO_SUPPORTED_STREAMS' },
+    });
+    video.dispatchEvent(new Event('error'));
+    await flush();
+
+    expect(p.viewer.textContent).toContain(
+      'cannot play this file: DEMUXER_ERROR_NO_SUPPORTED_STREAMS',
+    );
+  });
+
   test('a mounted element still follows the volume commands', async () => {
     const p = await mountPanel('/music/clip.mp4');
     await p.run('viewer:play-pause');

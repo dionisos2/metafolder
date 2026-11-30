@@ -736,9 +736,17 @@ export async function mount(root, metafolder) {
     activeMedia = media;
     pendingMedia = null; // mounted: play/pause is a transport control again
     // The probe found nothing missing, but keep a light fallback for other
-    // runtime failures (a corrupt stream, an unreadable file).
+    // runtime failures (a corrupt stream, an unreadable file). Where the web
+    // view decodes no probe runs, and this is how a missing decoder shows: the
+    // element's own reason is named when it gives one.
     media.addEventListener('error', () => {
-      if (current()) placeholder('cannot play this file (unsupported or corrupt media)');
+      if (!current()) return;
+      const reason = media.error?.message;
+      placeholder(
+        reason
+          ? `cannot play this file: ${reason}`
+          : 'cannot play this file (unsupported or corrupt media)',
+      );
     });
     // The chosen level applies from the very first sample: set before the
     // source, so nothing is ever heard at a volume the user did not ask for.

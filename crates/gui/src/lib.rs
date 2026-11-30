@@ -574,6 +574,10 @@ pub fn run(options: Options) {
             #[cfg(target_os = "linux")]
             spawn_confinement_probe(options.allow_unsandboxed_webview);
             spawn_health_polling(daemon.clone(), gui.clone(), health_poll_interval);
+            // Off Linux no helper decodes: the web view does (doc "Decoding
+            // media in the web view").
+            let decode_in_webview = options.decode_in_webview || cfg!(not(target_os = "linux"));
+            media_brands::set_decode_in_webview(decode_in_webview);
             spawn_http_server(
                 server::ServerState {
                     config: config.clone(),
@@ -585,7 +589,7 @@ pub fn run(options: Options) {
                     bench,
                     repo_list_cache_ttl: settings.repo_list_cache_ttl(),
                     video_thumbnail_percent: settings.video_thumbnail_percent,
-                    decode_in_webview: options.decode_in_webview || cfg!(not(target_os = "linux")),
+                    decode_in_webview,
                 },
                 gui_token.clone(),
                 gui_port,

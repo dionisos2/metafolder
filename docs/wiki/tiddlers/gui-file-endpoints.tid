@@ -95,6 +95,7 @@ file: a folder of a thousand such files costs one probe, once.
 * A brand is a `video` as soon as `ffprobe` names the codec of one audio or video stream. One answer stands for every file of the brand, and a brand holds films and voice memos alike; in doubt it is the video player, which plays an audio-only file — the audio player would show no picture.
 * A probe that fails — no `ffmpeg` package, a truncated file — teaches nothing: that file has no kind, and the next one of its brand is asked. One broken file does not settle its brand.
 * Only what `infer` does not know is asked about. A HEIF picture is a type it names, deliberately not an image here, and `ffprobe` would find a video stream in it.
+* Where the web view decodes there is no `ffprobe`: a brand the file does not settle is a `video`, and nothing is learnt ([[Decoding media in the web view]]).
 * A file without an `ftyp` box has no brand, so nothing to keep an answer under: it is never probed, and stays ''no preview available'' ([[viewer panel]]).
 
 `/thumbnail` makes a poster for a `video`, a `gif` and a `document`; `/document*`
@@ -129,3 +130,6 @@ timeout, and remembers the answer per path and modification time. `missing` list
 descriptions under the tool's ''Missing plugins''. `slow` is set only when nothing is
 missing ([[Why a stream the processor decodes warns as slow]]). No sandbox, no tool or a
 timeout: an empty answer, and the player is tried.
+
+Where the web view decodes, neither runs: both answer that nothing is missing, and the
+element reports a file it cannot play ([[Decoding media in the web view]]).

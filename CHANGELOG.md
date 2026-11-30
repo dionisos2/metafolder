@@ -148,6 +148,8 @@ than breaking them.
   /__decoding`). On Linux, `metafolder-gui --decode-in-webview` takes that
   path, for testing; `scripts/dev/gui-e2e.sh --decode-in-webview posters`.
   The `?token=` form of the session token is now honoured on reads only.
+  There the GStreamer probes report nothing missing, and the viewer names the
+  reason the player gives for a file it cannot play.
 
 - **A release archive** (doc "Building a release"): `make release` writes
   `dist/metafolder-<version>-<target>.tar.gz` — every program, the shipped

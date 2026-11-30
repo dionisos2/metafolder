@@ -25,12 +25,12 @@ play gets no poster (it could not be played either). Linux keeps =bwrap= and
 the helpers.
 
 Built: posters drawn in the web view, and the Linux switch
-=--decode-in-webview= (doc "Decoding media in the web view"). WebKitGTK here
-hands a canvas no video frame (no GPU): the e2e checks the GIF's poster and
-that no blank one is kept; a video's is checked on Windows.
+=--decode-in-webview=; the GStreamer probes answer nothing missing there, the
+element names what it cannot play, and an unsettled container brand is a
+video (doc "Decoding media in the web view"). WebKitGTK here hands a canvas
+no video frame (no GPU): the e2e checks the GIF's poster and that no blank
+one is kept; a video's is checked on Windows.
 
-- [ ] the codec probe (=gst-discoverer=) and =ffprobe= (container brand)
-  answered by the media element itself off Linux;
 - [ ] PDF.js in a =sandbox= iframe of opaque origin (no token, CSP
   =default-src 'none'=), fed the bytes by =postMessage=, giving back only
   the page image: a PDF.js flaw then gets nothing, as a compromised poppler

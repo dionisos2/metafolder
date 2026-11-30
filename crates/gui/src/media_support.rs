@@ -27,6 +27,13 @@ pub struct MediaSupport {
     pub missing: Vec<String>,
 }
 
+impl MediaSupport {
+    /// Nothing missing: what the web view's own player is told off GStreamer.
+    pub fn complete() -> MediaSupport {
+        MediaSupport { audio: true, video: true, missing: vec![] }
+    }
+}
+
 /// Computes support from an element-presence probe.
 pub fn detect_with(present: impl Fn(&str) -> bool) -> MediaSupport {
     let missing: Vec<String> = [AUDIO_SINK, VIDEO_SINK]

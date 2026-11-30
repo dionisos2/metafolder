@@ -203,3 +203,25 @@ async fn test_the_panels_learn_who_decodes() {
         assert_eq!(answer, json!({ "in_webview": in_webview, "video_percent": 10.0 }));
     }
 }
+
+/// Where the web view decodes, GStreamer is not what plays: the sink check
+/// and the per-file probe have nothing to say, and the element itself reports
+/// a file it cannot play.
+#[tokio::test]
+async fn test_in_the_web_view_no_gstreamer_check_stands_in_the_way() {
+    let guard = common::TempDir::new("webview-posters");
+    let video = guard.path().join("clip.mp4");
+    std::fs::write(&video, MP4).unwrap();
+    let router = router_for("http://127.0.0.1:1".into(), guard.path(), true);
+
+    let (status, body) = send(&router, "GET", "/__media-support", vec![]).await;
+    assert_eq!(status, StatusCode::OK);
+    let support: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(support, json!({ "audio": true, "video": true, "missing": [] }));
+
+    let uri = format!("/__media-probe?path={}", video.display());
+    let (status, body) = send(&router, "GET", &uri, vec![]).await;
+    assert_eq!(status, StatusCode::OK);
+    let probe: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(probe, json!({ "missing": [], "slow": null }));
+}

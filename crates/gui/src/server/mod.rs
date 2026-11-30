@@ -130,9 +130,15 @@ pub fn build_router(state: ServerState) -> Router {
         )
         .route(
             "/__media-support",
-            get(|| async {
+            get(|axum::extract::State(state): axum::extract::State<ServerState>| async move {
                 use axum::response::IntoResponse;
-                axum::Json(crate::media_support::system().clone()).into_response()
+                // The web view's own player needs no GStreamer sink of ours.
+                let support = if state.decode_in_webview {
+                    crate::media_support::MediaSupport::complete()
+                } else {
+                    crate::media_support::system().clone()
+                };
+                axum::Json(support).into_response()
             }),
         )
         .route("/__media-probe", get(media_probe))
@@ -325,8 +331,10 @@ struct MediaProbeParams {
 /// requested before a media element is created: it reports the decoders this
 /// file needs and lacks, and whether the decoder GStreamer would pick is too
 /// slow for the stream. `gst-discoverer-1.0` runs out of process, so off the
-/// async runtime via `spawn_blocking`.
+/// async runtime via `spawn_blocking`. Where the web view decodes, nothing is
+/// run and nothing is reported: the element says when it cannot play.
 async fn media_probe(
+    axum::extract::State(state): axum::extract::State<ServerState>,
     axum::extract::Query(params): axum::extract::Query<MediaProbeParams>,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
@@ -335,6 +343,10 @@ async fn media_probe(
     else {
         return axum::http::StatusCode::BAD_REQUEST.into_response();
     };
+    if state.decode_in_webview {
+        return axum::Json(crate::media_support::MediaProbe { missing: vec![], slow: None })
+            .into_response();
+    }
     let probe = tokio::task::spawn_blocking(move || crate::media_support::probe_file(&path)).await;
     match probe {
         Ok(probe) => axum::Json(probe).into_response(),

@@ -3,7 +3,7 @@ tags: Security [[viewer panel]]
 kind: reference
 audience: dev
 aliases: decode-in-webview webview-posters
-summary: Off Linux no helper decodes a file: the web view draws a video's or a GIF's poster itself and hands it back to the GUI's cache. On Linux, a development switch.
+summary: Off Linux no helper decodes a file: the web view draws a video's or a GIF's poster itself and hands it back to the GUI's cache, and its media element, not a probe, says what it cannot play. On Linux, a development switch.
 
 On Linux, every decoder of a file the user did not vouch for runs out of the GUI, in
 `bwrap` ([[Sandboxing the media decoders]]). That sandbox is Linux's. Elsewhere the GUI
@@ -35,6 +35,21 @@ loaded repository: `204` once kept; `400` not a PNG, `413` too large, `415` a fi
 without a poster, `404` no such file or no repository. Where the helpers decode, it is
 `403`: one producer per cache. Like every write, it takes the token in the header only
 ([[Session tokens]]).
+
+!! Playing, and the probes
+
+The checks the viewer makes before building a player are GStreamer's
+([[Media preview]]), and GStreamer is not what plays here. Where the web view decodes:
+
+* `GET /__media-support` answers that nothing is missing, without looking;
+* `GET /__media-probe` runs nothing and answers `{missing: [], slow: null}`: no slow-decoder warning;
+* a file the web view cannot play is told by the element itself, when the player is asked for: ''cannot play this file: '' and the reason it gives (WebView2 names its demuxer's or decoder's error), or ''unsupported or corrupt media'' when it gives none.
+
+The kind of a file does not wait for a player: an MP4-family container of a brand
+nobody listed ([[GUI file endpoints]]) has no `ffprobe` to ask, and is a ''video'' —
+the rule in doubt — unless the brands file already settles it. Nothing is learnt: the
+answer is the element's, at play time, and a brand that holds no media shows a glyph,
+then fails to play.
 
 !! On Linux: a development switch
 

@@ -149,17 +149,35 @@ fn brands() -> &'static Mutex<Brands> {
     BRANDS.get_or_init(|| Mutex::new(Brands::load(state_file())))
 }
 
+/// Whether the web view decodes media (doc "Decoding media in the web view"),
+/// set once at startup: `fs.stat` has no server state to read it from.
+static IN_WEBVIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Says that the web view decodes media: no `ffprobe` is asked from then on.
+pub fn set_decode_in_webview(in_webview: bool) {
+    IN_WEBVIEW.store(in_webview, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The kind of a file `file_kind` found none for, when it is an ISO base media
 /// file of a brand `ffprobe` says holds media.
 pub fn kind(head: &[u8], path: &Path) -> Option<Kind> {
     // Before the lock: most files have no brand to ask about.
     unknown_brand_of(head)?;
     let mut brands = brands().lock().unwrap_or_else(|poison| poison.into_inner());
-    kind_in(&mut brands, head, path)
+    kind_in(&mut brands, head, path, IN_WEBVIEW.load(std::sync::atomic::Ordering::Relaxed))
 }
 
-fn kind_in(brands: &mut Brands, head: &[u8], path: &Path) -> Option<Kind> {
-    match brands.resolve(unknown_brand_of(head)?, || probe(path))? {
+/// Where the web view decodes there is no `ffprobe` to ask: a brand not yet
+/// settled is a video — the rule in doubt — and the element, built when the
+/// file is played, says whether it is one. Nothing is learnt from that.
+fn kind_in(brands: &mut Brands, head: &[u8], path: &Path, in_webview: bool) -> Option<Kind> {
+    let brand = unknown_brand_of(head)?;
+    let verdict = if in_webview {
+        brands.known.get(&brand).copied().unwrap_or(Verdict::Video)
+    } else {
+        brands.resolve(brand, || probe(path))?
+    };
+    match verdict {
         Verdict::Video => Some(Kind::Video),
         Verdict::None => None,
     }
@@ -286,6 +304,28 @@ mod tests {
         assert_eq!(again, Some(Verdict::None));
     }
 
+    /// Where the web view decodes there is no `ffprobe` to ask: an unknown
+    /// brand is a video — the rule in doubt — and the element tells at play
+    /// time; nothing is learnt from a probe that did not run.
+    #[test]
+    fn test_in_the_web_view_an_unknown_brand_is_a_video_without_a_probe() {
+        let head = b"\x00\x00\x00\x18ftypXAVC\x00\x00\x00\x00";
+        let mut brands = Brands::load(None);
+        let kind = kind_in(&mut brands, head, Path::new("/nonexistent/clip.mp4"), true);
+        assert_eq!(kind, Some(Kind::Video));
+        assert!(brands.known.is_empty(), "nothing learnt");
+    }
+
+    /// A brand already settled keeps its verdict there too: the file is the
+    /// user's to edit.
+    #[test]
+    fn test_in_the_web_view_a_remembered_brand_keeps_its_verdict() {
+        let head = b"\x00\x00\x00\x18ftypcrx \x00\x00\x00\x00";
+        let mut brands = Brands::load(None);
+        brands.known.insert(*b"crx ", Verdict::None);
+        assert_eq!(kind_in(&mut brands, head, Path::new("/nonexistent/x.cr3"), true), None);
+    }
+
     #[test]
     fn test_a_probe_that_cannot_answer_teaches_nothing() {
         // No ffprobe, or a broken file: the next file of the brand is asked.
@@ -373,9 +413,9 @@ mod tests {
         assert_eq!(crate::file_kind::of_head(&head, &clip), None, "infer does not know it");
         assert_eq!(probe(&clip), Some(Verdict::Video));
         let mut brands = Brands::load(None);
-        assert_eq!(kind_in(&mut brands, &head, &clip), Some(Kind::Video));
+        assert_eq!(kind_in(&mut brands, &head, &clip, false), Some(Kind::Video));
         // The brand is known now: a file of it needs no probe, nor to exist.
-        assert_eq!(kind_in(&mut brands, &head, Path::new("/absent")), Some(Kind::Video));
+        assert_eq!(kind_in(&mut brands, &head, Path::new("/absent"), false), Some(Kind::Video));
 
         // And a file that is no media at all gives no answer to remember.
         let junk = dir.0.join("junk.mp4");
