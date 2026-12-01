@@ -28,13 +28,13 @@ Built: posters drawn in the web view, and the Linux switch
 =--decode-in-webview=; the GStreamer probes answer nothing missing there, the
 element names what it cannot play, an unsettled container brand is a
 video, and PDF.js draws a PDF's pages and poster in a frame of opaque origin
-(doc "Decoding media in the web view"). What WebView2 and WKWebView make of
-the frame's sandbox and its =blob:= worker is checked on those systems. WebKitGTK here hands a canvas
+(doc "Decoding media in the web view"); the GUI starts without =bwrap=,
+refusing WebView2 arguments that drop its sandbox, and a navigation gate
+holds on every platform. What WebView2 and WKWebView make of the frame's
+sandbox and its =blob:= worker is checked on those systems. WebKitGTK here hands a canvas
 no video frame (no GPU): the e2e checks the GIF's poster and that no blank
 one is kept; a video's is checked on Windows.
 
-- [ ] off Linux the GUI starts without =bwrap=; the web view's own
-  confinement checked the way that platform allows.
 
 ** 2. Behaviour that must be adapted, not only compiled
 - names kept as exact bytes (doc "Tree names") against Windows' UTF-16 names;

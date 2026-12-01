@@ -15,7 +15,7 @@ The ''programs'' are another matter. A port to Windows, then macOS, is under way
 |daemon, `mf` |built and tested |not built |compiles, tests included (the `windows` check of [[Static checks]]), never run |
 |watcher |the inotify source, or the fanotify broker ([[Watch sources and regimes]]) |the `notify` source would place one registration per directory |same |
 |`metafolder-watchd` |yes |no (fanotify is Linux-only) |no: the crate compiles empty, the binary says so and exits |
-|GUI |yes |refuses to start: it needs `bwrap` ([[Sandboxing the media decoders]]) |compiles, and refuses to start for the same reason |
+|GUI |yes |not built |compiles, tests included; starts without `bwrap`, the web view decoding ([[Decoding media in the web view]]); never run |
 
 What the daemon does without Linux, where it compiles:
 

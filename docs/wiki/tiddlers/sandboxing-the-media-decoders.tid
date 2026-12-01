@@ -61,7 +61,10 @@ fatal too. Bubblewrap is therefore a hard runtime dependency of the GUI; the one
 escape hatch is [[Running inside a container]].
 
 This is Linux's: elsewhere no helper runs, and the web view decodes, confined by its
-engine ([[Decoding media in the web view]]).
+engine ([[Decoding media in the web view]]). The GUI starts there without `bwrap`, and
+checks what it can: on Windows, that `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` holds no
+switch that takes the renderer out of its sandbox (`--no-sandbox`, `--single-process`,
+`--disable-gpu-sandbox`) — fatal, like WebKit's variable here.
 
 Deliberately not sandboxed: `!` shell commands (you typed them) and
 `gst-inspect-1.0` (it reads the plugin registry, never one of your files).

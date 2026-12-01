@@ -74,6 +74,17 @@ here: `scripts/dev/gui-e2e.sh --decode-in-webview posters` ([[Testing the GUI en
 where a missing plugin or a heavy stream crashes or freezes the window ([[Why a media file is not played on sight]]). And it tests the GUI's side only: what WebView2 and
 WKWebView draw is checked on those systems.
 
-!! Not yet
+!! Starting, and what is checked
 
-* The GUI still refuses to start without `bwrap` ([[Platform]]).
+Off Linux the GUI starts without `bwrap`. The renderer's confinement is the engine's:
+WebView2 runs it in Chromium's sandbox, WKWebView in the system's WebContent sandbox,
+neither of which an application turns on or off — except, on Windows, by the browser
+arguments in `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, which the GUI reads at startup
+and refuses to start over ([[Sandboxing the media decoders]]). What the confinement
+holds is not probed, as the web process's namespace is on Linux.
+
+The navigation gate is a Tauri plugin on every platform: only the app's own origins
+are navigable ([[No network access]]). A new window is refused by the toolkit itself,
+no handler being set. Linux keeps WebKitGTK's own gate besides, which sees new-window
+requests, and the proxy bypass for loopback; Chromium bypasses the proxy for loopback
+by itself, and whether WKWebView does is checked on macOS.

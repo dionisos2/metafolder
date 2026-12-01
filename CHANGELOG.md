@@ -151,7 +151,9 @@ than breaking them.
   There the GStreamer probes report nothing missing, and the viewer names the
   reason the player gives for a file it cannot play; a PDF's pages and poster
   are drawn by PDF.js, in a frame of opaque origin that holds no token
-  (`GET /__pdf/…`; `pdfjs-dist` is now an npm dependency).
+  (`GET /__pdf/…`; `pdfjs-dist` is now an npm dependency). Off Linux the GUI
+  starts without `bwrap`, and refuses to when WebView2 is told to drop its
+  sandbox; the navigation gate is a Tauri plugin on every platform.
 
 - **A release archive** (doc "Building a release"): `make release` writes
   `dist/metafolder-<version>-<target>.tar.gz` — every program, the shipped

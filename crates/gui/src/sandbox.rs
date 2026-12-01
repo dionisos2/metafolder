@@ -40,6 +40,7 @@ const WEBKIT_DISABLE: &str = "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS";
 /// Forces WebKitGTK to sandbox its web processes. Set before any web process
 /// is spawned (`wry` never enables the sandbox itself, so without this the
 /// WebView decodes untrusted media unconfined).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const WEBKIT_FORCE: &str = "WEBKIT_FORCE_SANDBOX";
 
 /// What a sandboxed helper may run and touch. Everything not listed is
@@ -403,6 +404,7 @@ fn smoke_test() -> Result<(), String> {
 
 /// The startup decision, given the environment and whether the sandbox probe
 /// succeeded. Pure — [`preflight`] supplies the two facts.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn preflight_result(
     disable_env: Option<OsString>,
     sandbox: Result<(), String>,
@@ -435,14 +437,53 @@ fn preflight_result(
 /// `allow_unsandboxed_webview` is the development escape hatch: it drops the
 /// *WebView* requirement (the caller must warn), never the helpers' — those
 /// fail closed in [`command`] on their own.
+///
+/// Off Linux there is no `bwrap` and no helper: the web view decodes, and its
+/// engine confines its renderer on its own (doc "Decoding media in the web
+/// view"). What can be checked is that nothing told it not to — on Windows,
+/// WebView2's extra browser arguments.
 pub fn preflight(allow_unsandboxed_webview: bool) -> Result<(), String> {
     if allow_unsandboxed_webview {
         return Ok(());
     }
-    preflight_result(std::env::var_os(WEBKIT_DISABLE), smoke_test())?;
-    // SAFETY: single-threaded startup, before the Tauri runtime exists.
-    unsafe { std::env::set_var(WEBKIT_FORCE, "1") };
+    #[cfg(target_os = "linux")]
+    {
+        preflight_result(std::env::var_os(WEBKIT_DISABLE), smoke_test())?;
+        // SAFETY: single-threaded startup, before the Tauri runtime exists.
+        unsafe { std::env::set_var(WEBKIT_FORCE, "1") };
+    }
+    #[cfg(windows)]
+    webview2_preflight(std::env::var_os(WEBVIEW2_ARGS))?;
     Ok(())
+}
+
+/// The arguments WebView2 adds to its browser's command line, read from the
+/// environment when the web view is created.
+#[cfg_attr(not(windows), allow(dead_code))]
+const WEBVIEW2_ARGS: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+
+/// The Chromium switches that take the renderer out of its sandbox: none, or
+/// into the browser process itself, or the GPU process out of its own.
+#[cfg_attr(not(windows), allow(dead_code))]
+const SANDBOX_DROPPING_SWITCHES: [&str; 3] =
+    ["--no-sandbox", "--single-process", "--disable-gpu-sandbox"];
+
+/// Whether WebView2, given these extra browser arguments, keeps its renderer
+/// sandboxed. Pure — [`preflight`] reads the variable.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn webview2_preflight(arguments: Option<OsString>) -> Result<(), String> {
+    let arguments = arguments.map(|value| value.to_string_lossy().into_owned()).unwrap_or_default();
+    let dropping = arguments.split_whitespace().find(|argument| {
+        let switch = argument.split('=').next().unwrap_or(argument);
+        SANDBOX_DROPPING_SWITCHES.contains(&switch)
+    });
+    match dropping {
+        None => Ok(()),
+        Some(switch) => Err(format!(
+            "{WEBVIEW2_ARGS} holds {switch}: the web view would decode untrusted media \
+             (images, video, PDF) outside its sandbox. Remove it to start the GUI."
+        )),
+    }
 }
 
 /// Whether the WebView may navigate to `uri`.
@@ -754,6 +795,26 @@ mod tests {
     #[test]
     fn test_preflight_passes_with_a_working_sandbox_and_a_clean_environment() {
         assert!(preflight_result(None, Ok(())).is_ok());
+    }
+
+    // --- Off Linux: the web view's engine confines its renderer, unless the
+    // environment tells it not to.
+
+    #[test]
+    fn test_webview2_without_extra_arguments_is_confined() {
+        assert!(webview2_preflight(None).is_ok());
+        let tauri_own = OsString::from("--disable-features=msWebOOUI,msPdfOOUI --enable-logging");
+        assert!(webview2_preflight(Some(tauri_own)).is_ok());
+    }
+
+    #[test]
+    fn test_webview2_told_to_drop_its_sandbox_is_refused() {
+        for flag in ["--no-sandbox", "--single-process", "--disable-gpu-sandbox"] {
+            let args = OsString::from(format!("--enable-logging {flag}"));
+            let error = webview2_preflight(Some(args)).expect_err(flag);
+            assert!(error.contains(WEBVIEW2_ARGS), "{error}");
+            assert!(error.contains(flag), "{error}");
+        }
     }
 
     // --- Navigation: the WebView must never leave the app's own origins.
