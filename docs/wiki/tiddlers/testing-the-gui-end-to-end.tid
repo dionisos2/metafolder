@@ -16,7 +16,10 @@ scripts/dev/gui-e2e.sh [--unsandboxed] [--decode-in-webview] [--keep-logs] [scen
 ```
 
 It boots an isolated daemon — the fixture the shipped scripts' integration tests use:
-private token directory, empty configuration, ephemeral port — and a real
+private token directory, empty configuration, ephemeral port; its mass-write
+thresholds are 20 (`DF_MASS_WRITE_THRESHOLD`), so the scenarios that write in bulk
+(`activity`, `mass-delete`, on 30 records) do whatever a calibration ships
+([[Calibrating the mass-write thresholds]]) — and a real
 `metafolder-gui` on top of it, then gives each scenario a repository of its own, shown
 in a fresh focused workspace. A scenario types commands with [[mf gui command]] and
 reads back the outcome with [[mf gui status-bar]] (kind and text of the last status

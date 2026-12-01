@@ -110,6 +110,9 @@ if [ -n "${WAYLAND_DISPLAY:-}" ] && [ "${WAYLAND_DISPLAY#/}" = "$WAYLAND_DISPLAY
     export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
 fi
 
+# The scenarios that write in bulk (activity, mass-delete) write to 30 records:
+# past this threshold, whatever a calibration ships.
+DF_MASS_WRITE_THRESHOLD=20
 df_start || die "the daemon did not start"
 WORK=$_DF_TMP
 GUI_PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')
@@ -549,6 +552,8 @@ scenario_mass_delete() {
 
     df_mf metarecord -q 'note = "m"' delete --force </dev/null >/dev/null
     assert_eq "mass delete: all gone" 0 "$(live_count)"
+    # In bulk, past the threshold: what follows is the case before the fold.
+    assert "mass delete: written in bulk, pending a fold" test "$(wear_pending)" -gt 0
     run log:undo
     command_ok "mass delete: log:undo runs"
     status_is "mass delete: the undo takes the whole log context back" info "Undid log context * (30 operations)*"

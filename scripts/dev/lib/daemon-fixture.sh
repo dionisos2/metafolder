@@ -11,6 +11,8 @@
 #
 #   df_available            true iff the daemon + mf binaries are built
 #   df_start                boot an isolated daemon; sets DF_PORT; EXIT-cleans up
+#                           (DF_MASS_WRITE_THRESHOLD=<n> first: every mass-write
+#                           threshold is n, not the shipped ones)
 #   df_init_repo <dir>      init+reconcile a repo under <dir>; exports
 #                           METAFOLDER_REPO, sets DF_REPO + DF_ROOT (root uuid).
 #                           Call it directly (NOT in $(…): the export must reach
@@ -42,6 +44,14 @@ df_start() {
     mkdir -p "$_DF_TMP/run" "$_DF_TMP/cfg"
     # The shipped file: no repos auto-loaded.
     cp "$(dirname "${BASH_SOURCE[0]}")/../../../crates/daemon/default-config/config.toml" "$_DF_TMP/cfg/config.toml"
+    # A test that needs a write in bulk sets the threshold it is written
+    # against, rather than depend on the shipped one (a calibration's).
+    if [ -n "${DF_MASS_WRITE_THRESHOLD:-}" ]; then
+        sed -i -E "s/^(mass-write-threshold-[a-z]+) = [0-9]+/\\1 = $DF_MASS_WRITE_THRESHOLD/" \
+            "$_DF_TMP/cfg/config.toml"
+        grep -q "^mass-write-threshold-add = $DF_MASS_WRITE_THRESHOLD\$" "$_DF_TMP/cfg/config.toml" \
+            || return 1
+    fi
     export XDG_RUNTIME_DIR="$_DF_TMP/run"          # private auth-token dir
     DF_PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')
     "$_DF_DAEMON" --port "$DF_PORT" --config "$_DF_TMP/cfg/config.toml" \
