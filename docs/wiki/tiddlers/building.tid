@@ -32,7 +32,7 @@ make dev
 
 It does, in the one order that works:
 
-# `npm ci` at the root — the npm workspace, pinned by the root `package-lock.json` — when that lock is newer than `node_modules`, then `npm --prefix crates/gui/frontend run build` — the Svelte shell, which Tauri embeds into the GUI binary at compile time, so ''before'' the cargo build (bundled after it, the binary kept the previous bundle until the next run);
+# `npm ci` at the root — the npm workspace, pinned by the root `package-lock.json`, PDF.js included, which the GUI's build script embeds (without it, a stand-in that says so) — when that lock is newer than `node_modules`, then `npm --prefix crates/gui/frontend run build` — the Svelte shell, which Tauri embeds into the GUI binary at compile time, so ''before'' the cargo build (bundled after it, the binary kept the previous bundle until the next run);
 # `cargo build`, `cargo test --workspace --no-run`, and `cargo build -p metafolder-core --features sync-config` — the three sets of artifacts the project uses;
 # `scripts/dev/prune-target.sh`, which deletes what those three builds did not report using;
 # `scripts/dev/doc build` — this wiki, rendered into `docs/wiki/dist/`, and `README.md` from its note;

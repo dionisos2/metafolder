@@ -3,7 +3,7 @@ tags: Security [[viewer panel]]
 kind: reference
 audience: dev
 aliases: decode-in-webview webview-posters
-summary: Off Linux no helper decodes a file: the web view draws a video's or a GIF's poster itself and hands it back to the GUI's cache, and its media element, not a probe, says what it cannot play. On Linux, a development switch.
+summary: Off Linux no helper decodes a file: the web view draws a video's, a GIF's or a PDF's poster itself and hands it back to the GUI's cache, PDF.js draws a PDF's pages in a sandboxed frame, and the media element, not a probe, says what it cannot play. On Linux, a development switch.
 
 On Linux, every decoder of a file the user did not vouch for runs out of the GUI, in
 `bwrap` ([[Sandboxing the media decoders]]). That sandbox is Linux's. Elsewhere the GUI
@@ -17,7 +17,7 @@ macOS (decided 28 November 2026, user; `roadmap.org`).
 for the rest: no helper runs. On that error, `thumbnail()` of `/__ui.js`:
 
 # asks `GET /__decoding` once — `{in_webview, video_percent}`; where the helpers decode, the tile falls back as before (a glyph; a GIF's animated original first);
-# loads the file from `/fsraw` CORS-enabled (`crossOrigin`, which the GUI server grants the shell's origin), into a detached `<video>` — the frame at `video_percent` % of the duration, else the first — or an `Image` for a GIF;
+# loads the file from `/fsraw` CORS-enabled (`crossOrigin`, which the GUI server grants the shell's origin), into a detached `<video>` — the frame at `video_percent` % of the duration, else the first — or an `Image` for a GIF; a PDF's first page is drawn by PDF.js (below);
 # draws it on a canvas 320 px wide, and shows it;
 # hands the PNG back: `POST /thumbnail?path=…`, the token in the header. The server keeps it under the key a helper's poster would have (the file's path, modification time and size), so a changed file is drawn again.
 
@@ -35,6 +35,22 @@ loaded repository: `204` once kept; `400` not a PNG, `413` too large, `415` a fi
 without a poster, `404` no such file or no repository. Where the helpers decode, it is
 `403`: one producer per cache. Like every write, it takes the token in the header only
 ([[Session tokens]]).
+
+!! PDF pages
+
+No poppler runs: ''PDF.js'' (`pdfjs-dist`, the workspace's npm dependency, embedded
+in the binary) draws a PDF's pages — the viewer's, at `document-dpi`, and the tile's.
+It runs in a frame the panel never lets near the token:
+
+* `GET /__pdf/frame.html` is served with `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src <the GUI server>/__pdf/; connect-src <the GUI server>/__pdf/; worker-src blob:` — scripts, an ''opaque origin'' whoever loads it, and nothing to fetch but its own code. The sources name the server: in an opaque origin, `'self'` matches nothing in WebKit;
+* its code — `frame.js` (`panel-shim/pdf-frame.js`), `pdf.mjs`, `worker.mjs` — is served to any origin (`Access-Control-Allow-Origin: *`), without a token: it is the same public code for everyone ([[GET /__pdf/:file]]);
+* PDF.js parses in a worker, made from a `blob:` URL — the one URL an opaque origin has of its own;
+* `openPdf` of `/__ui.js` reads the file from `/fsraw` with the token, as data, and hands the bytes in by `postMessage`; the frame answers with the page count, then each page as a PNG, at most 40 Mpx. Answers are taken only from that frame;
+* one frame serves every panel, made on first use, hidden; one that does not answer within 30 s is replaced — PDF.js stuck in it;
+* nothing else is fetched: no font, character map or image decoder from outside. A PDF that needs them is drawn with what the system has, or not at all.
+
+The shell's CSP admits that one page as a frame, and no other (`frame-src`, [[No network access]]).
+A PDF the frame cannot open shows ''no preview available for this format''.
 
 !! Playing, and the probes
 
@@ -60,5 +76,4 @@ WKWebView draw is checked on those systems.
 
 !! Not yet
 
-* A PDF's pages, by PDF.js in an isolated frame: until then, off Linux a PDF tile shows its glyph.
 * The GUI still refuses to start without `bwrap` ([[Platform]]).

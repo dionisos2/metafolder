@@ -7,11 +7,13 @@
 import {
   byId,
   childrenQuery,
+  decoding,
   el,
   isBytePath,
   looksLikeText,
   messageOf,
   nodeFieldOf,
+  openPdf,
   pathQuery,
   pathText,
   samePath,
@@ -276,11 +278,21 @@ export async function mount(root, metafolder) {
    * The document being previewed, or null when the view holds anything else.
    * `img` is kept so turning a page is an image swap rather than a re-render:
    * the element stays the zoom target, so a zoom the user set survives the
-   * page turn (and the viewer does not flash).
+   * page turn (and the viewer does not flash). `pdf` is set where the web view
+   * draws the pages (PDF.js in its frame), `shown` the picture it last drew.
    *
-   * @type {{path: Path, page: number, pages: number, img: HTMLImageElement}|null}
+   * @typedef {{path: Path, page: number, pages: number, img: HTMLImageElement,
+   *            pdf: import('/__ui.js').PdfDocument|null, shown: string|null}} DocumentView
+   * @type {DocumentView|null}
    */
   let document_ = null;
+
+  /** Lets the document go: its pages in PDF.js, its last picture. */
+  function closeDocument() {
+    if (document_?.pdf) document_.pdf.close();
+    if (document_?.shown) URL.revokeObjectURL(document_.shown);
+    document_ = null;
+  }
 
   /** @param {Path} path @param {number} page */
   function documentUrl(path, page) {
@@ -1133,6 +1145,15 @@ export async function mount(root, metafolder) {
   // first, so navigation knows where the document ends.
   /** @param {Path} path @param {number} generation */
   async function renderDocument(path, generation) {
+    // Where the web view decodes, no poppler runs (doc "Decoding media in the
+    // web view"): PDF.js draws the pages, in a frame of opaque origin holding
+    // no token, from the bytes read here; only the pictures come back.
+    const how = await decoding(metafolder.guiServer);
+    if (generation !== renderGeneration) return;
+    if (how?.in_webview) {
+      await renderDrawnDocument(path, generation);
+      return;
+    }
     const auth = metafolder.sessionToken
       ? `&token=${encodeURIComponent(metafolder.sessionToken)}`
       : '';
@@ -1156,9 +1177,62 @@ export async function mount(root, metafolder) {
     const img = el('img', { onerror: () => placeholder('cannot render this page') });
     img.src = documentUrl(path, 1);
     viewer.replaceChildren(img);
-    document_ = { path, page: 1, pages, img: /** @type {HTMLImageElement} */ (img) };
+    document_ = {
+      path,
+      page: 1,
+      pages,
+      img: /** @type {HTMLImageElement} */ (img),
+      pdf: null,
+      shown: null,
+    };
     updateDocPager();
     setZoomTarget(/** @type {HTMLImageElement} */ (img));
+  }
+
+  /** @param {Path} path @param {number} generation */
+  async function renderDrawnDocument(path, generation) {
+    const pdf = await openPdf(metafolder.guiServer, path, metafolder.sessionToken ?? '');
+    if (generation !== renderGeneration) {
+      pdf?.close();
+      return;
+    }
+    if (!pdf || pdf.pages < 1) {
+      pdf?.close();
+      placeholder('no preview available for this format');
+      return;
+    }
+    const img = /** @type {HTMLImageElement} */ (el('img', {}));
+    viewer.replaceChildren(img);
+    document_ = { path, page: 1, pages: pdf.pages, img, pdf, shown: null };
+    updateDocPager();
+    setZoomTarget(img);
+    await showPage(document_);
+  }
+
+  /**
+   * Puts the document's current page in its image: a picture PDF.js draws, or
+   * poppler's at `/document`.
+   * @param {DocumentView} shown
+   */
+  async function showPage(shown) {
+    const { pdf, page } = shown;
+    if (!pdf) {
+      shown.img.src = documentUrl(shown.path, page);
+      return;
+    }
+    let picture;
+    try {
+      picture = await pdf.page(page, { scale: documentDpi / 72 });
+    } catch {
+      if (document_ === shown && shown.page === page) placeholder('cannot render this page');
+      return;
+    }
+    // Moved on while it was drawn: another page, or another file.
+    if (document_ !== shown || shown.page !== page) return;
+    const url = URL.createObjectURL(picture);
+    if (shown.shown) URL.revokeObjectURL(shown.shown);
+    shown.shown = url;
+    shown.img.src = url;
   }
 
   function updateDocPager() {
@@ -1174,7 +1248,7 @@ export async function mount(root, metafolder) {
     const next = Math.min(document_.pages, Math.max(1, page));
     if (next === document_.page) return;
     document_.page = next;
-    document_.img.src = documentUrl(document_.path, next);
+    void showPage(document_);
     updateDocPager();
   }
 
@@ -1213,7 +1287,7 @@ export async function mount(root, metafolder) {
     // branch, which un-hides it.
     clearZoomTarget();
     gifAnimateWrap.hidden = true;
-    document_ = null;
+    closeDocument();
     updateDocPager();
     revokeStaticGif();
     const path = viewedPath();

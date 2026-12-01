@@ -17,9 +17,12 @@ lift the token, and drive the whole scripting API — `POST /gui/command` and th
 So no panel may load an `/fsraw` URL as a document; the shipped panels are checked
 by `crates/gui/tests/panel_invariants.rs`. A panel that truly needed a document
 view would first have to stop passing the token in the URL. That is why a PDF is
-rendered to images out of process rather than shown by the WebView
-([[Document preview]]) — and the route any further document format (EPUB, DjVu, a
-comic archive) has to take: a sandboxed helper that produces a picture.
+rendered to images rather than shown by the WebView ([[Document preview]]) — and the
+route any further document format (EPUB, DjVu, a comic archive) has to take: a
+confined renderer that produces a picture. There are two:
+
+* on Linux, a helper out of process, in `bwrap` ([[Sandboxing the media decoders]]);
+* where the web view decodes, PDF.js in a frame of ''opaque origin'' (`/__pdf/frame.html`), sandboxed by its own response header whoever loads it, holding no token and allowed to fetch nothing but its own code. The panel reads the file from `/fsraw` — as data, with `fetch` — and hands the bytes in by `postMessage`; pictures come back ([[Decoding media in the web view]]). A flaw in PDF.js gets what a compromised helper gets: the bytes it was given. The shell's `frame-src` names that one page, nothing else.
 
 The rule is also enforced where the browser can: every `/fsraw`, `/thumbnail` and
 `/document` response carries `Content-Security-Policy: sandbox; default-src 'none'; …`

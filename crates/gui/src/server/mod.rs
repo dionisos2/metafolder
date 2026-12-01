@@ -12,6 +12,7 @@ mod fsraw;
 pub mod gui_api;
 pub mod input_wait;
 mod panel_assets;
+mod pdf;
 mod repo_dirs;
 mod thumbnail;
 
@@ -142,6 +143,7 @@ pub fn build_router(state: ServerState) -> Router {
             }),
         )
         .route("/__media-probe", get(media_probe))
+        .route("/__pdf/{file}", get(pdf::serve))
         .route(
             "/__decoding",
             get(|axum::extract::State(state): axum::extract::State<ServerState>| async move {

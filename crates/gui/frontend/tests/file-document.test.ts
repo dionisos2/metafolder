@@ -203,3 +203,78 @@ describe('viewer panel — document preview', () => {
     expect(root.getElementById('doc-pager')!.hidden).toBe(true);
   });
 });
+
+// Where the web view decodes (doc "Decoding media in the web view"), no
+// poppler runs: PDF.js draws the pages in its sandboxed frame, from the bytes
+// the panel reads, and the view shows the pictures it hands back.
+describe('viewer panel — document preview drawn in the web view', () => {
+  let opened: string[];
+  let drawn: Array<[number, { width?: number; scale?: number }]>;
+  let pages: number | null;
+
+  beforeEach(async () => {
+    const ui = await import('../../panel-shim/ui.js');
+    ui.resetPosters();
+    ui.posterHooks.decoding = () => Promise.resolve({ in_webview: true, video_percent: 10 });
+    opened = [];
+    drawn = [];
+    pages = 3;
+    ui.pdfHooks.open = async (_guiServer: string, raw: string) => {
+      opened.push(raw);
+      if (pages === null) return null;
+      return {
+        pages,
+        page: async (page: number, size: { width?: number; scale?: number }) => {
+          drawn.push([page, size]);
+          return new Blob([`page ${page}`], { type: 'image/png' });
+        },
+        close: () => {},
+      };
+    };
+    let next = 0;
+    URL.createObjectURL = vi.fn(() => `blob:page-${(next += 1)}`);
+    URL.revokeObjectURL = vi.fn();
+    vi.stubGlobal('fetch', mockFetch(3));
+  });
+
+  async function mountPanel(path: string) {
+    const s = stub(path);
+    const root = shadowRoot();
+    const mod = await import('../../default-config/panel-types/viewer/main.js');
+    await mod.mount(root, withRuns(s.api) as never);
+    await flush();
+    return { ...s, root, viewer: root.getElementById('viewer')! };
+  }
+
+  test('the pages are drawn by PDF.js from the file, at the configured resolution', async () => {
+    const { root, viewer } = await mountPanel('/docs/report.pdf');
+    expect(opened).toEqual([
+      `http://127.0.0.1:7524/fsraw?path=${encodeURIComponent('/docs/report.pdf')}&token=test-token`,
+    ]);
+    expect(drawn).toEqual([[1, { scale: shippedDefaults().documentDpi / 72 }]]);
+    expect(viewer.querySelector('img')!.getAttribute('src')).toBe('blob:page-1');
+    expect(root.getElementById('page-label')!.textContent).toBe('1 / 3');
+    // Poppler is not asked.
+    const fetched = (fetch as ReturnType<typeof vi.fn>).mock.calls.map(([url]) => urlOf(url));
+    expect(fetched.some((url) => url.includes('/document'))).toBe(false);
+  });
+
+  test('turning a page draws it into the same element, and frees the last picture', async () => {
+    const { handlers, viewer } = await mountPanel('/docs/report.pdf');
+    const before = viewer.querySelector('img');
+    await handlers.get('viewer:page')!('next');
+    await flush();
+    expect(drawn.map(([page]) => page)).toEqual([1, 2]);
+    expect(viewer.querySelector('img')).toBe(before);
+    expect(before!.getAttribute('src')).toBe('blob:page-2');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:page-1');
+  });
+
+  test('a PDF the frame cannot open says so', async () => {
+    pages = null;
+    const { root, viewer } = await mountPanel('/docs/report.pdf');
+    expect(viewer.querySelector('img')).toBeNull();
+    expect(viewer.textContent).toMatch(/no preview/i);
+    expect(root.getElementById('doc-pager')!.hidden).toBe(true);
+  });
+});

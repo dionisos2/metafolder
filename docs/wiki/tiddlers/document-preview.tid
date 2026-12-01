@@ -16,7 +16,10 @@ turning the page keeps the zoom. In a folder's grid, and in the grid of
 [[metarecord-list panel]], a PDF's tile is its first page.
 
 The pages are rendered by ''poppler'' (`pdftoppm`, and `pdfinfo` for the count), a
-separate program run in a sandbox ([[Sandboxing the media decoders]]). Without the
+separate program run in a sandbox ([[Sandboxing the media decoders]]). Off Linux,
+where there is no such sandbox, ''PDF.js'' draws them instead, in a sandboxed frame
+of the web view ([[Decoding media in the web view]]): no package to install, nothing
+kept but the tile, and `document-dpi` applies the same way. Without the
 `poppler` package a PDF shows ''no preview available for this format'', and its tile
 the 📕 glyph ([[GUI runtime dependencies]]).
 
@@ -38,5 +41,6 @@ format rendered.
 
 WebKit can display a PDF by itself. It is not used, because a PDF loaded as a
 document would run inside the GUI's own page, with access to everything the GUI can
-do ([[Why /fsraw never serves a document]]). Rendering it elsewhere and showing the
-picture keeps an untrusted file out.
+do ([[Why /fsraw never serves a document]]). Rendering it elsewhere — poppler in its
+sandbox, or PDF.js in a frame that holds nothing — and showing the picture keeps an
+untrusted file out.

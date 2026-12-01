@@ -26,16 +26,13 @@ the helpers.
 
 Built: posters drawn in the web view, and the Linux switch
 =--decode-in-webview=; the GStreamer probes answer nothing missing there, the
-element names what it cannot play, and an unsettled container brand is a
-video (doc "Decoding media in the web view"). WebKitGTK here hands a canvas
+element names what it cannot play, an unsettled container brand is a
+video, and PDF.js draws a PDF's pages and poster in a frame of opaque origin
+(doc "Decoding media in the web view"). What WebView2 and WKWebView make of
+the frame's sandbox and its =blob:= worker is checked on those systems. WebKitGTK here hands a canvas
 no video frame (no GPU): the e2e checks the GIF's poster and that no blank
 one is kept; a video's is checked on Windows.
 
-- [ ] PDF.js in a =sandbox= iframe of opaque origin (no token, CSP
-  =default-src 'none'=), fed the bytes by =postMessage=, giving back only
-  the page image: a PDF.js flaw then gets nothing, as a compromised poppler
-  in =bwrap= today. Doc "Why /fsraw never serves a document" to update (it
-  says a document goes through a sandboxed helper);
 - [ ] off Linux the GUI starts without =bwrap=; the web view's own
   confinement checked the way that platform allows.
 

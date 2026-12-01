@@ -149,7 +149,9 @@ than breaking them.
   path, for testing; `scripts/dev/gui-e2e.sh --decode-in-webview posters`.
   The `?token=` form of the session token is now honoured on reads only.
   There the GStreamer probes report nothing missing, and the viewer names the
-  reason the player gives for a file it cannot play.
+  reason the player gives for a file it cannot play; a PDF's pages and poster
+  are drawn by PDF.js, in a frame of opaque origin that holds no token
+  (`GET /__pdf/…`; `pdfjs-dist` is now an npm dependency).
 
 - **A release archive** (doc "Building a release"): `make release` writes
   `dist/metafolder-<version>-<target>.tar.gz` — every program, the shipped

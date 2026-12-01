@@ -45,7 +45,12 @@ fn is_local_origin(source: &str) -> bool {
         "http://localhost:*",
         "tauri:",
     ];
-    LOCAL.contains(&source)
+    // A path on loopback is narrower than the whole of it (the PDF.js frame).
+    let origin = match source.strip_prefix("http://") {
+        Some(rest) => rest.split_once('/').map_or(source, |(host, _)| &source[..7 + host.len()]),
+        None => source,
+    };
+    LOCAL.contains(&origin)
 }
 
 #[test]
@@ -94,5 +99,12 @@ fn test_the_csp_locks_down_everything_by_default() {
     // A document view of a raw file is the /fsraw invariant's nightmare
     // (see server/fsraw.rs); the CSP says so too.
     assert!(csp.contains("object-src 'none'"), "no object-src 'none' in: {csp}");
-    assert!(csp.contains("frame-src 'none'"), "no frame-src 'none' in: {csp}");
+    // The one frame is PDF.js's, sandboxed by its own header (doc "Decoding
+    // media in the web view"): nothing else can be framed, `/fsraw` included.
+    let frame = csp
+        .split(';')
+        .map(str::trim)
+        .find(|d| d.starts_with("frame-src"))
+        .expect("a frame-src directive");
+    assert_eq!(frame, "frame-src http://127.0.0.1:*/__pdf/frame.html", "{csp}");
 }

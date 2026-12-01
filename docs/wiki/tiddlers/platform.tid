@@ -28,7 +28,7 @@ What the daemon does without Linux, where it compiles:
 
 The tests that exercise what only Unix has — a mode, a symlink, a name that is not UTF-8, the simulated broker, real mounts — are Linux's or Unix's (`cfg`); off Linux the watcher tests run on the notify source only. The bench is a Linux tool, not built for Windows.
 
-And the GUI, off Linux: ''no decoder helper'' — the web view decodes, draws the posters and says what it cannot play ([[Decoding media in the web view]]); a PDF has none yet. Off Unix:  ''no workspace shell'' — its persistent `bash` runs over pipes, FIFOs and process groups, so a typed line is refused, naming why ([[shell panel]]); a path the shell gives back, and one quoted for it, are taken at their text.
+And the GUI, off Linux: ''no decoder helper'' — the web view decodes, draws the posters, says what it cannot play, and PDF.js draws a PDF's pages ([[Decoding media in the web view]]). Off Unix:  ''no workspace shell'' — its persistent `bash` runs over pipes, FIFOs and process groups, so a typed line is refused, naming why ([[shell panel]]); a path the shell gives back, and one quoted for it, are taken at their text.
 
 Where the code does branch per platform, both branches are kept honest — the stat
 fields that exist only on Unix ([[File metadata fields]]), the token directory

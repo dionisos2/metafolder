@@ -313,11 +313,12 @@ export function thumbnail(guiServer, handle, options = {}) {
         };
     // The server has no poster: where the web view decodes, draw one here
     // (doc "Decoding media in the web view"); elsewhere the helper failed.
+    const drawn = video ? 'video' : gif ? 'image' : image ? null : 'document';
     img.onerror =
-      video || gif
+      drawn !== null
         ? () => {
             img.onerror = fallback;
-            void webviewPoster(guiServer, handle, token, video ? 'video' : 'image', raw).then(
+            void webviewPoster(guiServer, handle, token, drawn, raw).then(
               (url) => {
                 if (url === null) {
                   fallback();
@@ -351,8 +352,8 @@ export const posterHooks = {
       if (!response.ok) throw new Error(`/__decoding: ${response.status}`);
       return /** @type {Promise<Decoding>} */ (response.json());
     }),
-  /** @type {(kind: string, src: string, percent: number) => Promise<Blob|null>} */
-  draw: (kind, src, percent) => drawPoster(kind, src, percent),
+  /** @type {(kind: string, src: string, percent: number, guiServer: string) => Promise<Blob|null>} */
+  draw: (kind, src, percent, guiServer) => drawPoster(kind, src, percent, guiServer),
   /** @param {string} url @param {RequestInit} init @returns {Promise<unknown>} */
   store: (url, init) => fetch(url, init),
 };
@@ -385,7 +386,7 @@ export function resetPosters() {
  * @param {string} guiServer
  * @param {string|{text: string, bytes: string}} handle
  * @param {string} token
- * @param {'video'|'image'} kind
+ * @param {'video'|'image'|'document'} kind
  * @param {string} raw the file's `/fsraw` URL
  * @returns {Promise<string|null>}
  */
@@ -405,7 +406,7 @@ async function webviewPoster(guiServer, handle, token, kind, raw) {
   drawing += 1;
   let blob;
   try {
-    blob = await posterHooks.draw(kind, raw, decoding.video_percent);
+    blob = await posterHooks.draw(kind, raw, decoding.video_percent, guiServer);
   } catch {
     blob = null;
   } finally {
@@ -484,12 +485,26 @@ function frame(source, width, height) {
  * grants the shell, so the canvas can be read back. Every element is torn
  * down before returning (doc "Why a media file is not played on sight").
  *
- * @param {string} kind 'video' or 'image'
+ * A document's poster is its first page, drawn by PDF.js in its frame
+ * (`openPdf`).
+ *
+ * @param {string} kind 'video', 'image' or 'document'
  * @param {string} src the file's `/fsraw` URL
  * @param {number} percent
+ * @param {string} guiServer
  * @returns {Promise<Blob|null>}
  */
-export async function drawPoster(kind, src, percent) {
+export async function drawPoster(kind, src, percent, guiServer) {
+  if (kind === 'document') {
+    const pdf = await pdfHooks.open(guiServer, src);
+    try {
+      return pdf ? await pdf.page(1, { width: POSTER_WIDTH }) : null;
+    } catch {
+      return null;
+    } finally {
+      pdf?.close();
+    }
+  }
   if (kind === 'image') {
     const picture = new Image();
     picture.crossOrigin = 'anonymous';
@@ -1172,5 +1187,194 @@ export class PathMap {
   /** @returns {WirePath[]} */
   keys() {
     return [...this.inner.values()].map(([path]) => path);
+  }
+}
+
+// ── PDF.js in its frame (doc "Decoding media in the web view") ──────────
+//
+// Where the web view decodes, a PDF's pages are drawn by PDF.js, in a frame of
+// opaque origin the GUI server sandboxes by header (`/__pdf/frame.html`). The
+// frame holds no token and can fetch nothing but its own code: the bytes are
+// read here, from `/fsraw`, and handed over; pictures come back. One frame
+// serves every panel, loaded on first use.
+
+/**
+ * The seams of the PDF frame, replaced by the unit tests: how a file's bytes
+ * are read, and how long the frame may take to answer.
+ */
+export const pdfHooks = {
+  /** @param {string} url @returns {Promise<ArrayBuffer>} */
+  bytes: (url) =>
+    fetch(url).then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.arrayBuffer();
+    }),
+  /** A page of a heavy PDF takes seconds; a frame silent for this long is stuck. */
+  timeoutMs: 30_000,
+  /** @type {(guiServer: string, raw: string) => Promise<PdfDocument|null>} */
+  open: (guiServer, raw) => openPdfAt(guiServer, raw),
+};
+
+/**
+ * @typedef {{resolve: (answer: any) => void, reject: (error: Error) => void,
+ *            timer: ReturnType<typeof setTimeout>}} PdfPending
+ * @typedef {{iframe: HTMLIFrameElement, ready: Promise<void>,
+ *            pending: Map<number, PdfPending>}} PdfFrame
+ */
+
+/** @type {PdfFrame|null} */
+let pdfFrame = null;
+let pdfRequests = 0;
+let pdfListening = false;
+
+/** Drops the frame and fails what it was asked (tests; a stuck frame). */
+export function resetPdf() {
+  if (pdfFrame) {
+    for (const { reject, timer } of pdfFrame.pending.values()) {
+      clearTimeout(timer);
+      reject(new Error('the PDF frame was replaced'));
+    }
+    pdfFrame.iframe.remove();
+  }
+  pdfFrame = null;
+}
+
+/** @param {MessageEvent} event */
+function onPdfMessage(event) {
+  const frame = pdfFrame;
+  if (!frame || event.source !== frame.iframe.contentWindow) return;
+  const data = event.data;
+  if (typeof data !== 'object' || data === null) return;
+  const waiting = frame.pending.get(data.id);
+  if (!waiting) return;
+  frame.pending.delete(data.id);
+  clearTimeout(waiting.timer);
+  if (typeof data.error === 'string') waiting.reject(new Error(data.error));
+  else waiting.resolve(data);
+}
+
+/** @param {string} guiServer @returns {PdfFrame} */
+function frameFor(guiServer) {
+  if (pdfFrame) return pdfFrame;
+  if (!pdfListening) {
+    window.addEventListener('message', onPdfMessage);
+    pdfListening = true;
+  }
+  const iframe = /** @type {HTMLIFrameElement} */ (document.createElement('iframe'));
+  iframe.setAttribute('sandbox', 'allow-scripts');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.tabIndex = -1;
+  iframe.style.display = 'none';
+  /** @type {Map<number, PdfPending>} */
+  const pending = new Map();
+  const ready = new Promise((resolve, reject) => {
+    /** @param {MessageEvent} event */
+    const onReady = (event) => {
+      if (event.source !== iframe.contentWindow || event.data?.ready !== true) return;
+      done(null);
+    };
+    const timer = setTimeout(() => done(new Error('the PDF frame did not load')), pdfHooks.timeoutMs);
+    /** @param {Error|null} error */
+    const done = (error) => {
+      clearTimeout(timer);
+      window.removeEventListener('message', onReady);
+      if (error) reject(error);
+      else resolve(undefined);
+    };
+    window.addEventListener('message', onReady);
+  });
+  iframe.src = `${guiServer}/__pdf/frame.html`;
+  document.body.append(iframe);
+  pdfFrame = { iframe, ready: /** @type {Promise<void>} */ (ready), pending };
+  return pdfFrame;
+}
+
+/**
+ * Asks the frame; rejects on its error, or once it has been silent too long —
+ * the frame is then replaced, PDF.js being stuck in it.
+ * @param {string} guiServer @param {Record<string, unknown>} message
+ * @param {Transferable[]} [transfer]
+ * @returns {Promise<any>}
+ */
+async function askPdf(guiServer, message, transfer = []) {
+  const frame = frameFor(guiServer);
+  try {
+    await frame.ready;
+  } catch (error) {
+    if (pdfFrame === frame) resetPdf();
+    throw error;
+  }
+  const id = ++pdfRequests;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      frame.pending.delete(id);
+      reject(new Error('the PDF frame did not answer'));
+      if (pdfFrame === frame) resetPdf();
+    }, pdfHooks.timeoutMs);
+    frame.pending.set(id, { resolve, reject, timer });
+    frame.iframe.contentWindow?.postMessage({ id, ...message }, '*', transfer);
+  });
+}
+
+/**
+ * A PDF open in the frame.
+ * @typedef {{pages: number,
+ *            page: (page: number, size: {width?: number, scale?: number}) => Promise<Blob>,
+ *            close: () => void}} PdfDocument
+ */
+
+/**
+ * @param {string} guiServer @param {string} raw the file's `/fsraw` URL
+ * @returns {Promise<PdfDocument|null>}
+ */
+async function openPdfAt(guiServer, raw) {
+  let opened;
+  try {
+    const bytes = await pdfHooks.bytes(raw);
+    opened = await askPdf(guiServer, { op: 'open', bytes }, [bytes]);
+  } catch {
+    return null;
+  }
+  const frame = pdfFrame;
+  const doc = opened.doc;
+  return {
+    pages: Number(opened.pages) || 0,
+    page: async (page, size) => {
+      if (pdfFrame !== frame) throw new Error('the PDF frame was replaced');
+      const { png } = await askPdf(guiServer, { op: 'page', doc, page, ...size });
+      if (!(png instanceof Blob)) throw new Error('no picture');
+      return png;
+    },
+    close: () => {
+      if (pdfFrame === frame) frame?.iframe.contentWindow?.postMessage({ op: 'close', doc }, '*');
+    },
+  };
+}
+
+/**
+ * Opens a PDF in PDF.js's frame: its page count, and each page as a PNG.
+ * Null when it cannot be read or opened.
+ * @param {string} guiServer
+ * @param {WirePath} handle
+ * @param {string} token
+ * @returns {Promise<PdfDocument|null>}
+ */
+export function openPdf(guiServer, handle, token) {
+  const auth = token ? `&token=${encodeURIComponent(token)}` : '';
+  return pdfHooks.open(guiServer, `${guiServer}/fsraw?${pathQuery(handle)}${auth}`);
+}
+
+/**
+ * Who decodes (`GET /__decoding`), asked once; null when it cannot be told.
+ * @param {string} guiServer
+ * @returns {Promise<Decoding|null>}
+ */
+export async function decoding(guiServer) {
+  try {
+    decodingAnswer ??= posterHooks.decoding(guiServer);
+    return await decodingAnswer;
+  } catch {
+    decodingAnswer = null;
+    return null;
   }
 }

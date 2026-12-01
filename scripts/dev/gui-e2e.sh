@@ -52,7 +52,7 @@
 #   script-escape script-sizes script-workspaces errors picker refs hierarchy hierarchy-form prompt history
 #   keybindings keybindings-pick validate-keys open-with tab-close close-layout pick-button suggested-key config-files walk open-viewers
 #   edit-text slideshow context-menu open-tree-node shell-line shell-cwd repos-memory help-keys help-cursor hints zoom order user-commands
-#   settle macro clipboard saved-workspaces posters, and
+#   settle macro clipboard saved-workspaces posters pdf-pages, and
 #   devtools last (it takes the inspector the clicking scenarios drive).
 #   --unsandboxed  pass --allow-unsandboxed-webview to the GUI (a container
 #                  that forbids WebKit's sandbox; never on real data)
@@ -89,7 +89,7 @@ done
     || SCENARIOS=(undo-redo log-panel activity mass-delete duplicates duplicate-keep duplicate-walk orphans trash remove field-keys reconcile ignore sync repos list folder-list panel-txn reveal layout script script-escape script-sizes script-workspaces
         errors picker refs hierarchy hierarchy-form prompt history keybindings keybindings-pick validate-keys open-with tab-close close-layout
         pick-button suggested-key walk open-viewers edit-text slideshow context-menu open-tree-node shell-line shell-cwd repos-memory
-        help-keys help-cursor zoom refresh order user-commands settle macro paste clipboard saved-workspaces posters devtools)
+        help-keys help-cursor zoom refresh order user-commands settle macro paste clipboard saved-workspaces posters pdf-pages devtools)
 
 # shellcheck source=lib/daemon-fixture.sh
 . scripts/dev/lib/daemon-fixture.sh
@@ -2243,18 +2243,21 @@ scenario_posters() {
         printf 'SKIP posters: needs ffmpeg (to make the video and the GIF)\n'
         return 0
     fi
-    local who=helpers least=2
+    # The video's poster is not counted where the web view draws: WebKitGTK
+    # here hands a canvas no video frame (doc "Decoding media in the web view").
+    local who=helpers least=3
     if $IN_WEBVIEW; then
         who="the web view"
-        least=1
+        least=2
     fi
     new_repo posters
+    make_pdf "$REPO_DIR/doc.pdf" 1
     ffmpeg -loglevel error -f lavfi -i testsrc=duration=2:size=160x120:rate=10 \
         -c:v libvpx -pix_fmt yuv420p "$REPO_DIR/clip.webm" || die "ffmpeg webm"
     ffmpeg -loglevel error -f lavfi -i testsrc=duration=1:size=80x60:rate=5 \
         "$REPO_DIR/anim.gif" || die "ffmpeg gif"
     local file uuid
-    for file in clip.webm anim.gif; do
+    for file in clip.webm anim.gif doc.pdf; do
         uuid=$(record "$REPO_DIR/$file") || die "record $file"
         df_mf metarecord -i "$uuid" field add note:string=poster >/dev/null || die "note"
     done
@@ -2266,10 +2269,70 @@ scenario_posters() {
     assert "posters: none of them blank" posters_at_least 0 "$REPO_DIR"
 }
 
+# A PDF's pages in the viewer (doc "Document preview"): drawn by poppler, or,
+# with --decode-in-webview, by PDF.js in its sandboxed frame (doc "Decoding
+# media in the web view") — the page count read, and a page turned.
+scenario_pdf_pages() {
+    needs_clicks pdf-pages || return 0
+    if ! $IN_WEBVIEW && ! command -v pdftoppm >/dev/null; then
+        printf 'SKIP pdf-pages: needs poppler (pdftoppm), or --decode-in-webview\n'
+        return 0
+    fi
+    new_repo pdf-pages
+    make_pdf "$REPO_DIR/two.pdf" 2
+    record "$REPO_DIR/two.pdf" >/dev/null || die "record two.pdf"
+    show_panel left viewer viewer:page first
+    select_path "$REPO_DIR/two.pdf"
+    # Poppler keeps the pages in the file's repository, which the GUI learns
+    # once its repository list is no older than `repo-list-cache-ttl-secs`.
+    assert "pdf-pages: the page count is read" until_ok 20 pdf_page_shown "1 / 2"
+    local page='#viewer img[src*="/document?"]'
+    $IN_WEBVIEW && page='#viewer img[src^="blob:"]'
+    assert "pdf-pages: the page is a picture" until_ok 20 shows "$page"
+    run viewer:page next
+    assert "pdf-pages: the next page" until_ok 20 reads "2 / 2" '#page-label'
+    assert "pdf-pages: still a picture" until_ok 20 shows "$page"
+}
+
+# pdf_page_shown <label> — the viewer, drawn again, shows that page of a
+# document as a picture.
+pdf_page_shown() {
+    run view:refresh viewer
+    reads "$1" '#page-label' && ! shows '#viewer .placeholder'
+}
+
+# make_pdf <file> <pages> — a PDF of that many pages, each a line of text and a
+# blue band, written without any PDF tool.
+make_pdf() {
+    python3 - "$1" "$2" <<'PDF'
+import sys
+path, count = sys.argv[1], int(sys.argv[2])
+objects = ["<< /Type /Catalog /Pages 2 0 R >>", None,
+           "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+kids = []
+for n in range(count):
+    text = f"BT /F1 24 Tf 20 100 Td (Page {n + 1}) Tj ET 0 0 1 rg 20 20 160 40 re f"
+    objects.append(f"<< /Length {len(text)} >>\nstream\n{text}\nendstream")
+    objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+                   f"/Contents {len(objects)} 0 R /Resources << /Font << /F1 3 0 R >> >> >>")
+    kids.append(f"{len(objects)} 0 R")
+objects[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {count} >>"
+out, offsets = b"%PDF-1.4\n", []
+for number, body in enumerate(objects, 1):
+    offsets.append(len(out))
+    out += f"{number} 0 obj\n{body}\nendobj\n".encode()
+xref = len(out)
+out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+out += "".join(f"{o:010d} 00000 n \n" for o in offsets).encode()
+out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+open(path, "wb").write(out)
+PDF
+}
+
 # posters_at_least <n> <repo> — the repository's thumbnail cache holds at least
 # n posters, and none is blank (every pixel transparent, or all one colour).
 posters_at_least() {
-    find "$2" -path '*/thumbnails/*.png' -print0 2>/dev/null | python3 -c '
+    find "$2" -path '*/thumbnails/*.png' -not -path '*/.tmp-*' -print0 2>/dev/null | python3 -c '
 import struct, sys, zlib
 def pixels(path):
     data = open(path, "rb").read()

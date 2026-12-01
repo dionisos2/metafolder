@@ -2,7 +2,7 @@
 // shared by the built-in panel types (doc "The metafolder API").
 
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { andQuery, el, field, fields, formatAge, frecency, formatScore, formatSize, formatValue, isPositionType, messageOf, valueEl, thumbnail, posterHooks, resetPosters, isThumbnailable, isVideoThumbnailable, fileTypeGlyph, looksLikeText, whereArg } from '../../panel-shim/ui.js';
+import { andQuery, el, field, fields, formatAge, frecency, formatScore, formatSize, formatValue, isPositionType, messageOf, valueEl, thumbnail, posterHooks, resetPosters, openPdf, pdfHooks, resetPdf, isThumbnailable, isVideoThumbnailable, fileTypeGlyph, looksLikeText, whereArg } from '../../panel-shim/ui.js';
 
 describe('whereArg', () => {
   test('asks where with an empty line: the default is the keybinding\'s', () => {
@@ -107,12 +107,12 @@ describe('thumbnail', () => {
     );
   });
 
-  test('a PDF poster failure (no poppler) falls back to the 📕 glyph', () => {
+  test('a PDF poster failure (no poppler) falls back to the 📕 glyph', async () => {
     const node = thumbnail('http://gui', '/a/doc.pdf');
     const host = document.createElement('div');
     host.append(node);
     node.dispatchEvent(new Event('error'));
-    expect(host.firstElementChild?.tagName).toBe('SPAN');
+    await vi.waitFor(() => expect(host.firstElementChild?.tagName).toBe('SPAN'));
     expect(host.textContent).toBe('📕');
   });
 
@@ -204,6 +204,21 @@ describe('thumbnail, decoded in the web view', () => {
     );
   });
 
+  test("a PDF's poster is drawn too, from its bytes", async () => {
+    const drawn: unknown[] = [];
+    posterHooks.draw = (kind: string, src: string) => {
+      drawn.push([kind, src]);
+      return Promise.resolve(png());
+    };
+    const node = thumbnail('http://gui', '/a/doc.pdf', { token: 't' });
+    node.dispatchEvent(new Event('error'));
+    await vi.waitFor(() => expect(node.getAttribute('src')).toBe('blob:poster'));
+    expect(drawn).toEqual([
+      ['document', `http://gui/fsraw?path=${encodeURIComponent('/a/doc.pdf')}&token=t`],
+    ]);
+    expect(stored).toHaveLength(1);
+  });
+
   test('a grid draws two posters at a time, not one per tile at once', async () => {
     let running = 0;
     let most = 0;
@@ -227,6 +242,90 @@ describe('thumbnail, decoded in the web view', () => {
     }
     await vi.waitFor(() => expect(nodes.every((n) => n.getAttribute('src') === 'blob:poster')).toBe(true));
     expect(most).toBe(2);
+  });
+});
+
+// PDF.js runs in a frame of opaque origin (doc "Decoding media in the web
+// view"): the panel hands it a PDF's bytes and gets pictures back. jsdom loads
+// no frame, so the tests answer in its place.
+describe('openPdf, PDF.js in its sandboxed frame', () => {
+  const frame = () => document.querySelector('iframe') as HTMLIFrameElement;
+  /** What the panel posted to the frame. */
+  let posted: Array<{ message: Record<string, unknown>; transfer: unknown[] }>;
+  const answer = (data: unknown, source: unknown = frame().contentWindow) =>
+    window.dispatchEvent(new MessageEvent('message', { data, source: source as Window }));
+  const last = () => posted[posted.length - 1].message;
+
+  beforeEach(() => {
+    resetPdf();
+    document.body.replaceChildren();
+    posted = [];
+    pdfHooks.bytes = () => Promise.resolve(new ArrayBuffer(8));
+    pdfHooks.timeoutMs = 30_000;
+  });
+
+  /** Opens `/a/doc.pdf` and plays the frame's part up to the open answer. */
+  async function opened(pages = 3) {
+    const opening = openPdf('http://gui', '/a/doc.pdf', 't');
+    await vi.waitFor(() => expect(frame()).toBeTruthy());
+    vi.spyOn(frame().contentWindow!, 'postMessage').mockImplementation(((
+      message: Record<string, unknown>,
+      _origin: string,
+      transfer: unknown[] = [],
+    ) => void posted.push({ message, transfer })) as never);
+    answer({ ready: true });
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    answer({ id: last().id, doc: 7, pages });
+    return opening;
+  }
+
+  test('the frame is sandboxed, served by the GUI, and holds no token', async () => {
+    const pdf = await opened();
+    expect(frame().getAttribute('sandbox')).toBe('allow-scripts');
+    expect(frame().getAttribute('src')).toBe('http://gui/__pdf/frame.html');
+    expect(pdf?.pages).toBe(3);
+    // The bytes are handed over, read with the token the frame never sees.
+    expect(posted[0].message.op).toBe('open');
+    expect(posted[0].transfer).toEqual([posted[0].message.bytes]);
+  });
+
+  test('a page comes back as a picture', async () => {
+    const pdf = (await opened())!;
+    const png = new Blob(['png'], { type: 'image/png' });
+    const page = pdf.page(2, { width: 320 });
+    await vi.waitFor(() => expect(posted).toHaveLength(2));
+    expect(last()).toMatchObject({ op: 'page', doc: 7, page: 2, width: 320 });
+    answer({ id: last().id, png });
+    expect(await page).toBe(png);
+  });
+
+  test('a message from anything but the frame is no answer', async () => {
+    const pdf = (await opened())!;
+    const page = pdf.page(1, { scale: 2 });
+    await vi.waitFor(() => expect(posted).toHaveLength(2));
+    answer({ id: last().id, png: 'forged' }, window);
+    answer({ id: last().id, error: 'cannot draw' });
+    await expect(page).rejects.toThrow('cannot draw');
+  });
+
+  test('a PDF the frame cannot open is no document', async () => {
+    const opening = openPdf('http://gui', '/a/doc.pdf', 't');
+    await vi.waitFor(() => expect(frame()).toBeTruthy());
+    vi.spyOn(frame().contentWindow!, 'postMessage').mockImplementation(((
+      message: Record<string, unknown>,
+    ) => void posted.push({ message, transfer: [] })) as never);
+    answer({ ready: true });
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    answer({ id: last().id, error: 'Invalid PDF structure' });
+    expect(await opening).toBeNull();
+  });
+
+  test('a frame that stops answering is replaced', async () => {
+    const pdf = (await opened())!;
+    pdfHooks.timeoutMs = 20;
+    const stuck = frame();
+    await expect(pdf.page(1, { scale: 1 })).rejects.toThrow();
+    expect(stuck.isConnected).toBe(false);
   });
 });
 

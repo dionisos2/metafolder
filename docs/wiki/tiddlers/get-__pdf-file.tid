@@ -1,0 +1,7 @@
+title: GET /__pdf/:file
+tags: [[HTTP endpoint]] [[Decoding media in the web view]]
+kind: reference
+audience: dev
+summary: The frame PDF.js draws a PDF's pages in where the web view decodes — its page, sandboxed by header, and its code.
+
+`frame.html`, `frame.js`, `pdf.mjs` (PDF.js) and `worker.mjs` (its worker); anything else is `404`. Open, without a token: the frame holds none. Bodies, headers and why: [[Decoding media in the web view]].
