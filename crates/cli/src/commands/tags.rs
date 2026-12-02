@@ -113,8 +113,13 @@ pub fn path(ctx: &Ctx, uuid: &str, relative: bool) -> Result<i32, CliError> {
     if !relative {
         line.extend_from_slice(repo_root(ctx)?.as_bytes());
     }
-    if relative || rel != b"/" {
+    if relative {
         line.extend_from_slice(&rel);
+    } else if rel != b"/" {
+        // Joined to the root as a native path: on Windows its pieces are
+        // separated by `\`, the repository's `/` kept for `--relative`.
+        let native = rel.iter().map(|&b| if cfg!(windows) && b == b'/' { b'\\' } else { b });
+        line.extend(native);
     }
     line.push(b'\n');
     use std::io::Write;

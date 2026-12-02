@@ -161,10 +161,14 @@ async fn a_borrowed_repository_is_a_loaded_local_copy() {
 
     let (_, info) = request(&local, "GET", &format!("/repos/{uuid}"), None).await;
     assert_eq!(info["name"], "photos@remote");
-    assert_eq!(info["root"], json!(root.canonicalize().unwrap()), "the remote's files");
+    assert_eq!(
+        info["root"],
+        json!(metafolder_core::fsentry::canonical(&root).unwrap()),
+        "the remote's files"
+    );
     assert_eq!(
         info["borrowed_from"],
-        json!(root.canonicalize().unwrap().join(".metafolder")),
+        json!(metafolder_core::fsentry::canonical(&root).unwrap().join(".metafolder")),
         "{info}"
     );
     assert!(to.join("internal/kv/data.mdb").is_file(), "the store is local");
@@ -312,7 +316,7 @@ async fn a_hosted_sync_store_goes_back() {
 
     let (status, body) = request(&local, "POST", &format!("/repos/{uuid}/give-back"), None).await;
     assert_eq!(status, StatusCode::OK, "give-back failed: {body}");
-    let hosted = std::fs::read_dir(root.join(".metafolder/internal"))
+    let hosted = std::fs::read_dir(root.join(".metafolder").join("internal"))
         .unwrap()
         .flatten()
         .any(|e| e.file_name().to_string_lossy().starts_with("sync-"));
@@ -415,7 +419,7 @@ async fn an_interrupted_give_back_completes_the_next_time() {
     let (status, body) = borrow(&local, &root, &here.join("copy"), json!({"name": "a@r"})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     create(&local, &uuid, note("second")).await;
-    let internal = root.join(".metafolder/internal");
+    let internal = root.join(".metafolder").join("internal");
     std::fs::create_dir_all(internal.join("kv.returning")).unwrap();
     std::fs::write(internal.join("kv.returning/data.mdb"), b"half").unwrap();
     std::fs::create_dir_all(internal.join("sync-gone.replaced")).unwrap();

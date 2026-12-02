@@ -1231,7 +1231,6 @@ fn test_departures_do_not_make_a_flush_superlinear() {
         let elapsed = start.elapsed();
 
         assert!(resolve(&repo, "/new/g0.txt").is_some(), "the arriving files are tracked");
-        std::fs::remove_dir_all(root).unwrap();
         elapsed
     }
 

@@ -109,12 +109,16 @@ async fn compact() {
     both.sort();
     assert_eq!(body, json!(both), "answers and writes after a compact");
 
-    let held = json!({"in_memory": true});
-    let (status, body) = request(&app, "POST", &format!("/repos/{repo}/memory"), Some(held)).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let (status, body) = request(&app, "POST", &format!("/repos/{repo}/compact"), None).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert!(body["error"].as_str().unwrap().contains("held in memory"), "{body}");
+    // Holding a repository in memory needs a tmpfs.
+    if cfg!(unix) {
+        let held = json!({"in_memory": true});
+        let (status, body) =
+            request(&app, "POST", &format!("/repos/{repo}/memory"), Some(held)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = request(&app, "POST", &format!("/repos/{repo}/compact"), None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("held in memory"), "{body}");
+    }
 }
 
 /// `POST /repos/:repo/backup` takes a verified backup — by default under
@@ -126,7 +130,10 @@ async fn backups_by_request_and_when_due() {
     let (status, body) = request(&app, "POST", &format!("/repos/{repo}/backup"), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let path = std::path::PathBuf::from(body["path"].as_str().unwrap());
-    assert!(path.starts_with(root.path().join(".metafolder/internal/backups")), "{body}");
+    // Under the root as the daemon writes it: canonical.
+    let canonical = metafolder_core::fsentry::canonical(root.path()).unwrap();
+    let backups = canonical.join(".metafolder").join("internal").join("backups");
+    assert!(path.starts_with(backups), "{body}");
     assert!(path.join("backup.json").exists());
 
     let elsewhere = root.path().join("elsewhere");

@@ -119,7 +119,11 @@ async fn test_a_known_repository_is_listed_and_loaded_by_its_name() {
     assert_eq!(known[0]["name"], "music", "{body}");
     assert_eq!(known[0]["loaded"], false, "{body}");
     assert_eq!(known[0]["startup"], false, "{body}");
-    assert_eq!(known[0]["root"], root.canonicalize().unwrap().to_str().unwrap(), "{body}");
+    assert_eq!(
+        known[0]["root"],
+        metafolder_core::fsentry::canonical(&root).unwrap().to_str().unwrap(),
+        "{body}"
+    );
     // Known is not loaded: the ordinary listing does not have it.
     let (_, repos) = request(&app, "GET", "/repos", None).await;
     assert_eq!(repos, json!([]));

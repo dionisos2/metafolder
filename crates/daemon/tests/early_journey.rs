@@ -569,7 +569,11 @@ async fn test_a_moved_root_unloads_the_repository_until_loaded_at_its_new_path(r
     assert_eq!(body["repo_uuid"], repo.as_str(), "the same repository");
     wait_ready(&app, &repo).await;
     let (_, info) = request(&app, "GET", &format!("/repos/{repo}"), None).await;
-    assert_eq!(info["root"], moved.canonicalize().unwrap().to_str().unwrap(), "{info}");
+    assert_eq!(
+        info["root"],
+        metafolder_core::fsentry::canonical(&moved).unwrap().to_str().unwrap(),
+        "{info}"
+    );
     assert_eq!(info["lost"], false, "{info}");
     assert_eq!(uuid_at(&app, &repo, "d/x").await, x, "the records are where they were");
     assert_eq!(orphan_count(&app, &repo).await, 0, "the move orphaned nothing");

@@ -519,7 +519,8 @@ fn test_a_missing_config_is_an_error_naming_it() {
     let out =
         mf_full(&["repo", "list"], None, &[("XDG_CONFIG_HOME", empty.to_str().unwrap())], false);
     assert_eq!(out.code, 2, "stderr: {}", out.stderr);
-    assert!(out.stderr.contains("cli/config.toml"), "stderr: {}", out.stderr);
+    let file = std::path::Path::new("cli").join("config.toml");
+    assert!(out.stderr.contains(&file.display().to_string()), "stderr: {}", out.stderr);
     assert!(out.stderr.contains("metafolder-sync-config"), "stderr: {}", out.stderr);
 }
 

@@ -36,7 +36,7 @@ fn test_init_creates_structure_and_root_metarecord() {
 
     assert!(root.join(".metafolder/config.json").exists());
     assert!(root.join(".metafolder/internal/kv").is_dir());
-    assert_eq!(opened.config.root, root.canonicalize().unwrap());
+    assert_eq!(opened.config.root, metafolder_core::fsentry::canonical(&root).unwrap());
     assert_eq!(opened.config.name, root.file_name().unwrap().to_string_lossy().to_string());
 
     // The filesystem root entry exists with the spec'd defaults.
@@ -96,12 +96,12 @@ fn test_init_with_external_metafolder() {
     assert!(meta.join("config.json").exists());
     assert!(meta.join("internal/kv").is_dir());
     assert!(!root.join(".metafolder").exists());
-    assert_eq!(opened.config.root, root.canonicalize().unwrap());
+    assert_eq!(opened.config.root, metafolder_core::fsentry::canonical(&root).unwrap());
     drop(opened);
 
     // Loading by metafolder path re-reads root from config.json.
     let loaded = repo::load_repository(RepoLocator::Metafolder(meta.clone())).unwrap();
-    assert_eq!(loaded.config.root, root.canonicalize().unwrap());
+    assert_eq!(loaded.config.root, metafolder_core::fsentry::canonical(&root).unwrap());
 
     std::fs::remove_dir_all(root).unwrap();
     std::fs::remove_dir_all(meta.parent().unwrap()).unwrap();
@@ -134,10 +134,10 @@ fn test_a_moved_repository_is_loaded_at_its_new_root() {
     std::fs::rename(&old, &new).unwrap();
 
     let loaded = repo::load_repository(RepoLocator::Root(new.clone())).unwrap();
-    assert_eq!(loaded.config.root, new.canonicalize().unwrap());
+    assert_eq!(loaded.config.root, metafolder_core::fsentry::canonical(&new).unwrap());
     // And config.json says so too, for the next reader.
     let on_disk = RepoConfig::read(&new.join(".metafolder")).unwrap();
-    assert_eq!(on_disk.root, new.canonicalize().unwrap());
+    assert_eq!(on_disk.root, metafolder_core::fsentry::canonical(&new).unwrap());
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn test_case_sensitivity_probe() {
     #[cfg(target_os = "linux")]
     assert!(!opened.case_insensitive);
     // The probe runs inside internal/ and must not leave its file behind.
-    for dir in [root.join(".metafolder"), root.join(".metafolder/internal")] {
+    for dir in [root.join(".metafolder"), root.join(".metafolder").join("internal")] {
         let leftovers: Vec<_> = std::fs::read_dir(dir)
             .unwrap()
             .filter_map(|e| e.ok())
@@ -348,7 +348,11 @@ fn test_standard_form_records_a_relative_root() {
     let root = temp_dir("relroot");
     common::seed_config(&root);
     let opened = repo::init_repository(&root, None, None, false).unwrap();
-    assert_eq!(opened.config.root, root.canonicalize().unwrap(), "absolute in memory");
+    assert_eq!(
+        opened.config.root,
+        metafolder_core::fsentry::canonical(&root).unwrap(),
+        "absolute in memory"
+    );
     assert_eq!(root_on_disk(&root.join(".metafolder")), ".");
 }
 
@@ -359,7 +363,10 @@ fn test_external_form_records_an_absolute_root() {
     let meta = meta_parent.join("meta");
     common::seed_config_at(&meta);
     drop(repo::init_repository(&root, Some(&meta), None, false).unwrap());
-    assert_eq!(root_on_disk(&meta), root.canonicalize().unwrap().to_str().unwrap());
+    assert_eq!(
+        root_on_disk(&meta),
+        metafolder_core::fsentry::canonical(&root).unwrap().to_str().unwrap()
+    );
 }
 
 #[test]
@@ -375,7 +382,7 @@ fn test_a_moved_repository_loads_by_its_metafolder_too() {
     std::fs::rename(&old, &new).unwrap();
 
     let loaded = repo::load_repository(RepoLocator::Metafolder(new.join(".metafolder"))).unwrap();
-    assert_eq!(loaded.config.root, new.canonicalize().unwrap());
+    assert_eq!(loaded.config.root, metafolder_core::fsentry::canonical(&new).unwrap());
 }
 
 #[test]
@@ -394,7 +401,7 @@ fn test_a_relative_root_resolves_against_the_metafolders_parent() {
     std::fs::write(meta.join("config.json"), json.to_string()).unwrap();
 
     let loaded = repo::load_repository(RepoLocator::Metafolder(meta.clone())).unwrap();
-    assert_eq!(loaded.config.root, data.canonicalize().unwrap());
+    assert_eq!(loaded.config.root, metafolder_core::fsentry::canonical(&data).unwrap());
     // Rewriting the config (a rename does) keeps what was written.
     loaded.config.write(&meta).unwrap();
     assert_eq!(root_on_disk(&meta), "data");
@@ -404,7 +411,10 @@ fn test_a_relative_root_resolves_against_the_metafolders_parent() {
     let there = moved.join("base");
     std::fs::rename(&*base, &there).unwrap();
     let loaded = repo::load_repository(RepoLocator::Metafolder(there.join("meta"))).unwrap();
-    assert_eq!(loaded.config.root, there.join("data").canonicalize().unwrap());
+    assert_eq!(
+        loaded.config.root,
+        metafolder_core::fsentry::canonical(&there.join("data")).unwrap()
+    );
 }
 
 #[test]
@@ -423,7 +433,7 @@ fn test_a_stale_absolute_root_is_corrected_to_the_relative_one() {
     std::fs::write(meta.join("config.json"), json.to_string()).unwrap();
 
     let loaded = repo::load_repository(RepoLocator::Root(root.clone())).unwrap();
-    assert_eq!(loaded.config.root, root.canonicalize().unwrap());
+    assert_eq!(loaded.config.root, metafolder_core::fsentry::canonical(&root).unwrap());
     assert_eq!(root_on_disk(&meta), ".");
 }
 

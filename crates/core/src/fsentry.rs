@@ -187,7 +187,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn entry_path_names_a_link_not_its_target() {
-        let dir = tmp().canonicalize().unwrap();
+        let dir = super::canonical(&tmp()).unwrap();
         std::fs::write(dir.join("target"), b"x").unwrap();
         std::os::unix::fs::symlink("target", dir.join("link")).unwrap();
         std::os::unix::fs::symlink("nowhere", dir.join("broken")).unwrap();
@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn entry_path_resolves_a_bare_name_against_the_working_directory() {
-        let cwd = std::env::current_dir().unwrap().canonicalize().unwrap();
+        let cwd = super::canonical(&std::env::current_dir().unwrap()).unwrap();
         let name = std::fs::read_dir(&cwd).unwrap().next().unwrap().unwrap().file_name();
         assert_eq!(entry_path(Path::new(&name)).unwrap(), cwd.join(&name));
     }

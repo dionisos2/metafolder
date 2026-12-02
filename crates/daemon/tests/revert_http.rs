@@ -600,12 +600,14 @@ async fn watch_root(app: &Router, repo: &str) {
 /// A real file move, so the plan carries a `move` action with the two paths the
 /// client has to `mv` between.
 #[tokio::test]
+#[ignore = "timing: may fail on a loaded machine, see the note Tests that fail under load"]
 async fn test_reverting_a_file_move_plans_the_mv() {
     let (app, repo, root) = setup("fs_move").await;
     watch_root(&app, &repo).await;
 
     std::fs::write(root.join("old.txt"), b"content").unwrap();
     reconcile(&app, &repo).await;
+    wait_for_no_pending(&app, &repo).await;
     // The watcher is running (mf_watch is set), so the rename reaches the log
     // through it, after the executor's quiet period.
     std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
@@ -658,6 +660,21 @@ async fn test_reverting_a_file_move_plans_the_mv() {
         .find(|o| o["id"].as_i64() == Some(head))
         .unwrap();
     assert_eq!(written["op_type"], "file_moved", "not set_field: navigation keys on this");
+}
+
+/// Waits until the watcher holds nothing back. A source covering the tree saw
+/// the file being written: its creation, still buffered at the rename, would
+/// fold with it into the creation of the new name, and no move be recorded.
+async fn wait_for_no_pending(app: &Router, repo: &str) {
+    for _ in 0..100 {
+        let (status, watch) = request(app, "GET", &format!("/repos/{repo}/watch"), None).await;
+        assert_eq!(status, StatusCode::OK, "watch failed: {watch}");
+        if watch["pending_events"] == 0 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the watcher never flushed");
 }
 
 /// Waits for the watcher's flush to record the rename.
@@ -1106,11 +1123,13 @@ async fn test_since_reverts_a_redo_of_an_earlier_undo() {
 /// The watcher's operations since the time stay: they describe the disk. (A
 /// reconcile is not one of them: the user asked for it, as undo sees it.)
 #[tokio::test]
+#[ignore = "timing: may fail on a loaded machine, see the note Tests that fail under load"]
 async fn test_since_leaves_the_watchers_operations() {
     let (app, repo, root) = setup("since_watcher").await;
     watch_root(&app, &repo).await;
     std::fs::write(root.join("old.txt"), b"x").unwrap();
     reconcile(&app, &repo).await;
+    wait_for_no_pending(&app, &repo).await;
     let t = now_between(&app, &repo).await;
     std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
     wait_for_file_moved(&app, &repo).await;

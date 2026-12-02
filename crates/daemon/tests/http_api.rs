@@ -136,7 +136,7 @@ async fn test_init_without_a_configuration_is_refused_and_creates_nothing() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(body["error"].as_str().unwrap().contains("mf repo init"), "{body}");
     assert!(!root.join(".metafolder/config.json").exists());
-    assert!(!root.join(".metafolder/internal").exists());
+    assert!(!root.join(".metafolder").join("internal").exists());
 }
 
 #[tokio::test]
@@ -196,13 +196,21 @@ async fn test_init_load_and_list_repos() {
     let repos = body.as_array().unwrap();
     assert_eq!(repos.len(), 1);
     assert_eq!(repos[0]["repo_uuid"].as_str().unwrap(), repo);
-    assert_eq!(repos[0]["root"].as_str().unwrap(), root.canonicalize().unwrap().to_str().unwrap());
+    assert_eq!(
+        repos[0]["root"].as_str().unwrap(),
+        metafolder_core::fsentry::canonical(&root).unwrap().to_str().unwrap()
+    );
     assert!(repos[0]["name"].is_string());
     // The always-excluded directory, exposed so clients (e.g. the GUI
     // file-manager) can flag it without guessing the metafolder location.
     assert_eq!(
         repos[0]["internal_dir"].as_str().unwrap(),
-        root.canonicalize().unwrap().join(".metafolder/internal").to_str().unwrap()
+        metafolder_core::fsentry::canonical(&root)
+            .unwrap()
+            .join(".metafolder")
+            .join("internal")
+            .to_str()
+            .unwrap()
     );
 
     // Re-init → 409; re-load → same uuid (idempotent).
@@ -278,8 +286,6 @@ async fn test_loading_a_duplicate_name_is_a_conflict() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "a refused init left a repository behind: {body}");
-
-    std::fs::remove_dir_all(root_a).unwrap();
 }
 
 #[tokio::test]
@@ -1178,7 +1184,7 @@ async fn unload_unknown_repo_is_404() {
 
 #[tokio::test]
 async fn test_repo_info_and_rename() {
-    let (app, repo, root) = app_with_repo("repoinfo").await;
+    let (app, repo, _root) = app_with_repo("repoinfo").await;
 
     // GET one repo's info.
     let (status, info) = request(&app, "GET", &format!("/repos/{repo}"), None).await;
@@ -1213,8 +1219,6 @@ async fn test_repo_info_and_rename() {
     let ghost = Uuid::new_v4().as_simple().to_string();
     let (status, _) = request(&app, "GET", &format!("/repos/{ghost}"), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
