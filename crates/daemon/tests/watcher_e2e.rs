@@ -812,7 +812,6 @@ async fn test_ignored_events_never_reach_the_buffer(regime: Regime) {
                 request(&app, "POST", &format!("/repos/{repo}/watch/resume"), None).await;
             assert!(!watch.is_null());
             wait_for_paths(&app, &repo, &["", "keep.txt", "ok.txt"]).await;
-            std::fs::remove_dir_all(root).unwrap();
             return;
         }
         last = json!({"junk": junk, "ok": ok, "pending": pending});

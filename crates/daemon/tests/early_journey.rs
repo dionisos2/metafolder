@@ -19,13 +19,10 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use axum::Router;
-use metafolder_daemon::routes;
-use serde_json::{json, Value};
+use serde_json::json;
 
 mod common;
-use common::journey::{
-    journey_repo, orphan_count, reconcile_agrees, request, settle_on, tracked_paths,
-};
+use common::journey::{journey_repo, orphan_count, reconcile_agrees, request, settle_on};
 use common::{Regime, TempDir};
 
 async fn test_first_minutes_of_a_repository(regime: Regime) {
@@ -489,145 +486,6 @@ async fn test_a_busy_folder_moved_in_and_worked_in_unread_is_tracked_whole(regim
     settle_on(&app, &repo, &["", "cache", "cache/f0", "cache/later", "cache/new"]).await;
 }
 
-// ── The repository root itself moved ─────────────────────────────────────────
-
-/// The repository answers data requests again (its `load` task done).
-async fn wait_ready(app: &Router, repo: &str) {
-    for _ in 0..200 {
-        let (status, _) = request(app, "GET", &format!("/repos/{repo}/fields"), None).await;
-        if status == StatusCode::OK {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    panic!("the repository never became ready again");
-}
-
-/// Waits for `repo` to be listed as lost (its unload runs on its own thread),
-/// and returns its entry.
-async fn wait_lost(app: &Router, repo: &str) -> Value {
-    for _ in 0..200 {
-        let (_, repos) = request(app, "GET", "/repos?lost=true", None).await;
-        let entry = repos.as_array().and_then(|a| a.iter().find(|r| r["repo_uuid"] == repo));
-        if let Some(entry) = entry.filter(|e| e["lost"] == true) {
-            return entry.clone();
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    panic!("{repo} was never listed as lost");
-}
-
-async fn test_a_moved_root_unloads_the_repository_until_loaded_at_its_new_path(regime: Regime) {
-    // Freezing, not following: every path under the old root reads as gone,
-    // and nothing may be orphaned for it. The repository answers again once
-    // loaded at its new path — explicitly (doc "When the root moves").
-    let (app, repo, root) = repo_with("rootmove", regime, &["d/x", "y"]).await;
-    let x = uuid_at(&app, &repo, "d/x").await;
-    let fs = regime.fs();
-    let elsewhere = TempDir::new("rootmove_elsewhere");
-    let moved = elsewhere.join("repo");
-    fs.rename(&root, &moved).unwrap();
-    // A change at the new place before anything is loaded there: the watcher
-    // may report it under the old root, and it must not be acted on.
-    fs.remove_file(moved.join("y")).unwrap();
-    // Longer than the quiet period (500 ms here) and a flush.
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-
-    let (status, body) = request(
-        &app,
-        "POST",
-        &format!("/repos/{repo}/query"),
-        Some(json!({"query": {"type": "is_present", "field": "mfr_path"}})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "a lost root serves no data: {body}");
-    let message = body["error"].as_str().unwrap_or_default();
-    assert!(message.contains("mf repo load"), "the error says how to resume: {message}");
-
-    // Unloaded, but still listed — as lost, where it was.
-    let listed = wait_lost(&app, &repo).await;
-    assert_eq!(listed["root"], root.to_str().unwrap(), "{listed}");
-    // Not among the repositories a client can use: neither listed by default
-    // (a path under the old root must not map to it), nor described alone.
-    let (_, repos) = request(&app, "GET", "/repos", None).await;
-    assert!(repos.as_array().unwrap().iter().all(|r| r["repo_uuid"] != repo.as_str()), "{repos}");
-    let (status, info) = request(&app, "GET", &format!("/repos/{repo}"), None).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{info}");
-    // Its store is let go: another daemon can take it (the lock is exclusive).
-    let other = routes::build(std::sync::Arc::new(common::watching_state_on(regime)));
-    let (status, body) =
-        request(&other, "POST", "/repos/load", Some(json!({"root": moved.to_str().unwrap()})))
-            .await;
-    assert_eq!(status, StatusCode::OK, "the store is still held: {body}");
-    wait_ready(&other, &repo).await;
-    let (status, body) = request(&other, "POST", &format!("/repos/{repo}/unload"), None).await;
-    assert!(status.is_success(), "{body}");
-
-    let (status, body) =
-        request(&app, "POST", "/repos/load", Some(json!({"root": moved.to_str().unwrap()}))).await;
-    assert_eq!(status, StatusCode::OK, "loading at the new path: {body}");
-    assert_eq!(body["repo_uuid"], repo.as_str(), "the same repository");
-    wait_ready(&app, &repo).await;
-    let (_, info) = request(&app, "GET", &format!("/repos/{repo}"), None).await;
-    assert_eq!(
-        info["root"],
-        metafolder_core::fsentry::canonical(&moved).unwrap().to_str().unwrap(),
-        "{info}"
-    );
-    assert_eq!(info["lost"], false, "{info}");
-    assert_eq!(uuid_at(&app, &repo, "d/x").await, x, "the records are where they were");
-    assert_eq!(orphan_count(&app, &repo).await, 0, "the move orphaned nothing");
-
-    // Watching again, at the new place.
-    fs.write(moved.join("z"), b"z").unwrap();
-    settle_on(&app, &repo, &["", "d", "d/x", "y", "z"]).await;
-    // y went while the repository was frozen: only a reconcile can tell, and
-    // it never orphans — it is `mf orphan detect`'s to find.
-    let _ = root;
-}
-
-async fn test_unloading_a_lost_repository_forgets_it(regime: Regime) {
-    let (app, repo, root) = repo_with("rootforget", regime, &[]).await;
-    let elsewhere = TempDir::new("rootforget_elsewhere");
-    regime.fs().rename(&root, elsewhere.join("repo")).unwrap();
-    // Found by a request this time, with no event to flush.
-    let (status, _) = request(&app, "GET", &format!("/repos/{repo}/fields"), None).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    wait_lost(&app, &repo).await;
-    let (status, body) = request(&app, "POST", &format!("/repos/{repo}/unload"), None).await;
-    assert!(status.is_success(), "{body}");
-    let (_, repos) = request(&app, "GET", "/repos?lost=true", None).await;
-    assert!(repos.as_array().unwrap().iter().all(|r| r["repo_uuid"] != repo.as_str()), "{repos}");
-    let (status, _) = request(&app, "GET", &format!("/repos/{repo}"), None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-}
-
-async fn test_a_root_replaced_by_another_directory_is_lost_too(regime: Regime) {
-    // The same path, another directory: an empty one read as the root would
-    // orphan everything the repository holds.
-    let (app, repo, root) = repo_with("rootswap", regime, &["d/x"]).await;
-    let fs = regime.fs();
-    let elsewhere = TempDir::new("rootswap_elsewhere");
-    fs.rename(&root, elsewhere.join("repo")).unwrap();
-    fs.create_dir(&root).unwrap();
-    fs.write(root.join("stranger"), b"s").unwrap();
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    let (status, body) = request(&app, "GET", &format!("/repos/{repo}/fields"), None).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
-    wait_lost(&app, &repo).await;
-
-    // Back where it was, the original is loaded again by the same path.
-    fs.remove_file(root.join("stranger")).unwrap();
-    fs.remove_dir(&root).unwrap();
-    fs.rename(elsewhere.join("repo"), &root).unwrap();
-    let (status, body) =
-        request(&app, "POST", "/repos/load", Some(json!({"root": root.to_str().unwrap()}))).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    wait_ready(&app, &repo).await;
-    assert_eq!(tracked_paths(&app, &repo).await, vec!["", "d", "d/x"]);
-    assert_eq!(orphan_count(&app, &repo).await, 0);
-}
-
 on_every_regime!(
     test_first_minutes_of_a_repository,
     test_moving_a_folder_keeps_the_watcher_and_reconcile_in_agreement,
@@ -647,7 +505,167 @@ on_every_regime!(
     test_a_folder_renamed_and_a_file_moved_out_of_the_repository_unread,
     test_a_folder_renamed_worked_in_and_its_name_reused_unread,
     test_a_busy_folder_moved_in_and_worked_in_unread_is_tracked_whole,
-    test_a_moved_root_unloads_the_repository_until_loaded_at_its_new_path,
-    test_a_root_replaced_by_another_directory_is_lost_too,
-    test_unloading_a_lost_repository_forgets_it,
 );
+
+// Windows moves no directory whose files the daemon holds open: a root does
+// not move from under a loaded repository there.
+#[cfg(unix)]
+mod root_moves {
+    use super::*;
+    use common::journey::tracked_paths;
+    use metafolder_daemon::routes;
+    use serde_json::Value;
+
+    // ── The repository root itself moved ─────────────────────────────────────────
+
+    /// The repository answers data requests again (its `load` task done).
+    async fn wait_ready(app: &Router, repo: &str) {
+        for _ in 0..200 {
+            let (status, _) = request(app, "GET", &format!("/repos/{repo}/fields"), None).await;
+            if status == StatusCode::OK {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the repository never became ready again");
+    }
+
+    /// Waits for `repo` to be listed as lost (its unload runs on its own thread),
+    /// and returns its entry.
+    async fn wait_lost(app: &Router, repo: &str) -> Value {
+        for _ in 0..200 {
+            let (_, repos) = request(app, "GET", "/repos?lost=true", None).await;
+            let entry = repos.as_array().and_then(|a| a.iter().find(|r| r["repo_uuid"] == repo));
+            if let Some(entry) = entry.filter(|e| e["lost"] == true) {
+                return entry.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("{repo} was never listed as lost");
+    }
+
+    async fn test_a_moved_root_unloads_the_repository_until_loaded_at_its_new_path(regime: Regime) {
+        // Freezing, not following: every path under the old root reads as gone,
+        // and nothing may be orphaned for it. The repository answers again once
+        // loaded at its new path — explicitly (doc "When the root moves").
+        let (app, repo, root) = repo_with("rootmove", regime, &["d/x", "y"]).await;
+        let x = uuid_at(&app, &repo, "d/x").await;
+        let fs = regime.fs();
+        let elsewhere = TempDir::new("rootmove_elsewhere");
+        let moved = elsewhere.join("repo");
+        fs.rename(&root, &moved).unwrap();
+        // A change at the new place before anything is loaded there: the watcher
+        // may report it under the old root, and it must not be acted on.
+        fs.remove_file(moved.join("y")).unwrap();
+        // Longer than the quiet period (500 ms here) and a flush.
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+
+        let (status, body) = request(
+            &app,
+            "POST",
+            &format!("/repos/{repo}/query"),
+            Some(json!({"query": {"type": "is_present", "field": "mfr_path"}})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "a lost root serves no data: {body}");
+        let message = body["error"].as_str().unwrap_or_default();
+        assert!(message.contains("mf repo load"), "the error says how to resume: {message}");
+
+        // Unloaded, but still listed — as lost, where it was.
+        let listed = wait_lost(&app, &repo).await;
+        assert_eq!(listed["root"], root.to_str().unwrap(), "{listed}");
+        // Not among the repositories a client can use: neither listed by default
+        // (a path under the old root must not map to it), nor described alone.
+        let (_, repos) = request(&app, "GET", "/repos", None).await;
+        assert!(
+            repos.as_array().unwrap().iter().all(|r| r["repo_uuid"] != repo.as_str()),
+            "{repos}"
+        );
+        let (status, info) = request(&app, "GET", &format!("/repos/{repo}"), None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{info}");
+        // Its store is let go: another daemon can take it (the lock is exclusive).
+        let other = routes::build(std::sync::Arc::new(common::watching_state_on(regime)));
+        let (status, body) =
+            request(&other, "POST", "/repos/load", Some(json!({"root": moved.to_str().unwrap()})))
+                .await;
+        assert_eq!(status, StatusCode::OK, "the store is still held: {body}");
+        wait_ready(&other, &repo).await;
+        let (status, body) = request(&other, "POST", &format!("/repos/{repo}/unload"), None).await;
+        assert!(status.is_success(), "{body}");
+
+        let (status, body) =
+            request(&app, "POST", "/repos/load", Some(json!({"root": moved.to_str().unwrap()})))
+                .await;
+        assert_eq!(status, StatusCode::OK, "loading at the new path: {body}");
+        assert_eq!(body["repo_uuid"], repo.as_str(), "the same repository");
+        wait_ready(&app, &repo).await;
+        let (_, info) = request(&app, "GET", &format!("/repos/{repo}"), None).await;
+        assert_eq!(
+            info["root"],
+            metafolder_core::fsentry::canonical(&moved).unwrap().to_str().unwrap(),
+            "{info}"
+        );
+        assert_eq!(info["lost"], false, "{info}");
+        assert_eq!(uuid_at(&app, &repo, "d/x").await, x, "the records are where they were");
+        assert_eq!(orphan_count(&app, &repo).await, 0, "the move orphaned nothing");
+
+        // Watching again, at the new place.
+        fs.write(moved.join("z"), b"z").unwrap();
+        settle_on(&app, &repo, &["", "d", "d/x", "y", "z"]).await;
+        // y went while the repository was frozen: only a reconcile can tell, and
+        // it never orphans — it is `mf orphan detect`'s to find.
+        let _ = root;
+    }
+
+    async fn test_unloading_a_lost_repository_forgets_it(regime: Regime) {
+        let (app, repo, root) = repo_with("rootforget", regime, &[]).await;
+        let elsewhere = TempDir::new("rootforget_elsewhere");
+        regime.fs().rename(&root, elsewhere.join("repo")).unwrap();
+        // Found by a request this time, with no event to flush.
+        let (status, _) = request(&app, "GET", &format!("/repos/{repo}/fields"), None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        wait_lost(&app, &repo).await;
+        let (status, body) = request(&app, "POST", &format!("/repos/{repo}/unload"), None).await;
+        assert!(status.is_success(), "{body}");
+        let (_, repos) = request(&app, "GET", "/repos?lost=true", None).await;
+        assert!(
+            repos.as_array().unwrap().iter().all(|r| r["repo_uuid"] != repo.as_str()),
+            "{repos}"
+        );
+        let (status, _) = request(&app, "GET", &format!("/repos/{repo}"), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    async fn test_a_root_replaced_by_another_directory_is_lost_too(regime: Regime) {
+        // The same path, another directory: an empty one read as the root would
+        // orphan everything the repository holds.
+        let (app, repo, root) = repo_with("rootswap", regime, &["d/x"]).await;
+        let fs = regime.fs();
+        let elsewhere = TempDir::new("rootswap_elsewhere");
+        fs.rename(&root, elsewhere.join("repo")).unwrap();
+        fs.create_dir(&root).unwrap();
+        fs.write(root.join("stranger"), b"s").unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let (status, body) = request(&app, "GET", &format!("/repos/{repo}/fields"), None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        wait_lost(&app, &repo).await;
+
+        // Back where it was, the original is loaded again by the same path.
+        fs.remove_file(root.join("stranger")).unwrap();
+        fs.remove_dir(&root).unwrap();
+        fs.rename(elsewhere.join("repo"), &root).unwrap();
+        let (status, body) =
+            request(&app, "POST", "/repos/load", Some(json!({"root": root.to_str().unwrap()})))
+                .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        wait_ready(&app, &repo).await;
+        assert_eq!(tracked_paths(&app, &repo).await, vec!["", "d", "d/x"]);
+        assert_eq!(orphan_count(&app, &repo).await, 0);
+    }
+
+    on_every_regime!(
+        test_a_moved_root_unloads_the_repository_until_loaded_at_its_new_path,
+        test_a_root_replaced_by_another_directory_is_lost_too,
+        test_unloading_a_lost_repository_forgets_it,
+    );
+}

@@ -111,7 +111,8 @@ pub async fn bash_complete(
     complete(&line, cwd.as_deref()).await
 }
 
-#[cfg(test)]
+// Completion runs bash, the persistent shell's, a Unix one.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
