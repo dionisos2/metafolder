@@ -48,8 +48,10 @@ one is kept; a video's is checked on Windows.
 - the watcher: the =notify= source only (=ReadDirectoryChangesW=), no
   broker.
 
-Testing needs Windows: a CI with a =windows-latest= runner (GitHub Actions on
-the =origin2= remote) — pushing there is to be agreed with the user first.
+Testing needs Windows: =.github/workflows/windows.yml= runs the workspace's
+tests on a =windows-latest= runner, run by hand (agreed 2 December 2026:
+public repository, so free, but kept sober). Pushing to =origin2= stays the
+user's call each time.
 
 ** 3. macOS
 The same questions, plus the Unicode normalisation of names (HFS+ stores NFD,

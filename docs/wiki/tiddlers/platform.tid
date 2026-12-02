@@ -12,7 +12,7 @@ The ''programs'' are another matter. A port to Windows, then macOS, is under way
 (`roadmap.org`); what runs where, today:
 
 |!Piece |!Linux |!macOS |!Windows |
-|daemon, `mf` |built and tested |not built |compiles, tests included (the `windows` check of [[Static checks]]), never run |
+|daemon, `mf` |built and tested |not built |compiles, tests included (the `windows` check of [[Static checks]]); tested by the CI (below) |
 |watcher |the inotify source, or the fanotify broker ([[Watch sources and regimes]]) |the `notify` source would place one registration per directory |same |
 |`metafolder-watchd` |yes |no (fanotify is Linux-only) |no: the crate compiles empty, the binary says so and exits |
 |GUI |yes |not built |compiles, tests included; starts without `bwrap`, the web view decoding ([[Decoding media in the web view]]); never run |
@@ -29,6 +29,11 @@ What the daemon does without Linux, where it compiles:
 The tests that exercise what only Unix has — a mode, a symlink, a name that is not UTF-8, the simulated broker, real mounts — are Linux's or Unix's (`cfg`); off Linux the watcher tests run on the notify source only. The bench is a Linux tool, not built for Windows.
 
 And the GUI, off Linux: ''no decoder helper'' — the web view decodes, draws the posters, says what it cannot play, and PDF.js draws a PDF's pages ([[Decoding media in the web view]]). Off Unix:  ''no workspace shell'' — its persistent `bash` runs over pipes, FIFOs and process groups, so a typed line is refused, naming why ([[shell panel]]); a path the shell gives back, and one quoted for it, are taken at their text.
+
+A CI runs the workspace's tests on Windows: `.github/workflows/windows.yml`, on a
+`windows-latest` runner of GitHub Actions, run by hand (the repository's Actions tab,
+or `gh workflow run windows`). Every crate but the bench is tested; what fails there is what must be
+adapted, not only compiled (`roadmap.org`).
 
 Where the code does branch per platform, both branches are kept honest — the stat
 fields that exist only on Unix ([[File metadata fields]]), the token directory
