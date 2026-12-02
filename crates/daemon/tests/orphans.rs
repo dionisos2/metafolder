@@ -82,8 +82,6 @@ fn scan_reports_a_metarecord_whose_file_was_deleted() {
     std::fs::remove_file(root.join("gone.txt")).unwrap();
 
     assert_eq!(scan_uuids(&repo), vec![gone]);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -95,8 +93,6 @@ fn scan_ignores_records_whose_file_still_exists() {
 
     // Nothing deleted → no orphans.
     assert!(scan_uuids(&repo).is_empty());
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -116,8 +112,6 @@ fn scan_reports_a_whole_deleted_directory_subtree() {
     let mut expected = vec![dir, x, y];
     expected.sort();
     assert_eq!(scan_uuids(&repo), expected);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -156,8 +150,6 @@ fn scan_skips_records_under_an_unreadable_directory() {
     // `locked` dir itself exists and is readable from root, so it is not an
     // orphan either.
     assert!(uuids.is_empty(), "unreadable-dir children must not be orphaned: {uuids:?}");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -175,8 +167,6 @@ fn clear_orphans_a_deleted_file_and_records_its_origin() {
     // mfr_path_old; the metarecord itself is preserved.
     assert!(matches!(field_value(&repo, gone, "mfr_path"), Some(Value::Nothing)));
     assert_eq!(field_value(&repo, gone, "mfr_path_old"), Some(Value::String("/gone.txt".into())));
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -194,8 +184,6 @@ fn clear_cascades_to_a_deleted_directory_subtree() {
     assert!(matches!(field_value(&repo, dir, "mfr_path"), Some(Value::Nothing)));
     assert!(matches!(field_value(&repo, x, "mfr_path"), Some(Value::Nothing)));
     assert_eq!(field_value(&repo, x, "mfr_path_old"), Some(Value::String("/dir/x.txt".into())));
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -209,8 +197,6 @@ fn clear_skips_a_uuid_whose_file_still_exists() {
     let cleared = orphans::clear_orphans(&repo, &[here]).unwrap();
     assert_eq!(cleared, 0, "the file exists → must not be orphaned");
     assert!(matches!(field_value(&repo, here, "mfr_path"), Some(Value::TreeRef { .. })));
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

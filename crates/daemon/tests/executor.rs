@@ -106,8 +106,6 @@ fn test_flush_with_events_records_a_flush_task() {
     let tasks = repo.tasks.list();
     let flush = tasks.iter().find(|t| t.kind == TaskKind::Flush).expect("a flush task is recorded");
     assert_eq!(flush.status, TaskStatus::Done);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Reads the diagnostics feed from `since`, keeping the entries whose message
@@ -167,11 +165,10 @@ fn test_a_flush_that_writes_nothing_says_what_it_ignored() {
 
 #[test]
 fn test_empty_flush_records_no_task() {
-    let (repo, root, _) = setup("flushempty");
+    let (repo, _root, _) = setup("flushempty");
     // No pending events: the flush is a no-op and must not churn the registry.
     executor::flush_pending(&repo).unwrap();
     assert!(repo.tasks.list().is_empty(), "no task for a no-op flush");
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -187,8 +184,6 @@ fn test_create_event_creates_record_with_stat_fields() {
     assert_eq!(field_value(&repo, uuid, "mfr_size"), Some(Value::Int(5)));
     assert!(matches!(field_value(&repo, uuid, "mfr_mtime"), Some(Value::DateTime(_))));
     assert_eq!(executor::pending_count(&repo), 0, "buffer consumed");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[cfg(unix)]
@@ -215,8 +210,6 @@ fn test_a_created_file_whose_name_is_not_utf8_is_tracked_live() {
         panic!("mfr_path is not a tree_ref");
     };
     assert_eq!(name.as_bytes(), b"caf\xe9.mp4");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -229,8 +222,6 @@ fn test_create_creates_missing_parent_metarecords() {
     let dir = resolve(&repo, "/x/y").expect("parent dir entry created");
     assert_eq!(field_value(&repo, dir, "mfr_type"), Some(Value::String("dir".into())));
     assert!(resolve(&repo, "/x/y/deep.txt").is_some());
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -253,8 +244,6 @@ fn test_create_directory_scans_its_existing_contents() {
     assert!(resolve(&repo, "/backup/sub").is_some(), "nested dir tracked");
     let b = resolve(&repo, "/backup/sub/b.txt").expect("nested child tracked");
     assert_eq!(field_value(&repo, b, "mfr_size"), Some(Value::Int(2)));
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// A sync run makes a directory, then writes its files beside their names
@@ -270,8 +259,6 @@ fn test_a_directory_scan_skips_an_unfinished_sync_copy() {
 
     assert!(resolve(&repo, "/photos/a.jpg").is_some());
     assert!(resolve(&repo, "/photos/b.jpg.metafolder-unfinished-sync").is_none());
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Held paths (doc "Running a sync") ─────────────────────────────────────────
@@ -356,7 +343,6 @@ fn test_ineligible_paths_are_ignored() {
 
     assert!(resolve(&repo, "/.git/config").is_none());
     assert!(resolve(&repo, "/.git").is_none());
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Remove ────────────────────────────────────────────────────────────────────
@@ -392,8 +378,6 @@ fn test_remove_sets_nothing_and_cascades() {
         );
     }
     assert!(resolve(&repo, "/d/one.txt").is_none());
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -444,7 +428,6 @@ fn test_a_directory_removed_and_made_again_orphans_what_is_gone_under_it() {
     assert_eq!(resolve(&repo, "/d"), Some(d), "the name is back: its record stays");
     assert_eq!(resolve(&repo, "/d/kept.txt"), Some(kept), "so is this one's");
     assert!(resolve(&repo, "/d/new.txt").is_some());
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -483,7 +466,6 @@ fn test_a_file_moved_out_of_a_folder_just_moved_keeps_its_metarecord() {
     assert_eq!(resolve(&repo, "/x.jpg"), Some(x), "the same record, moved");
     assert_eq!(resolve(&repo, "/e/x.jpg"), None, "and not left behind");
     assert_eq!(resolve(&repo, "/e/stay.jpg"), Some(stay));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Writes each of `rels` with the same content length and the same mtime: files
@@ -628,8 +610,6 @@ fn test_remove_records_mfr_path_old_for_the_whole_subtree() {
             "mfr_path_old must snapshot the pre-orphan path"
         );
     }
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Rename ────────────────────────────────────────────────────────────────────
@@ -660,8 +640,6 @@ fn test_rename_updates_tree_ref_and_children_follow() {
     // transition to Nothing (orphaning), not on every rename.
     assert_eq!(field_value(&repo, dir, "mfr_path_old"), None);
     assert_eq!(field_value(&repo, file, "mfr_path_old"), None);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -697,8 +675,6 @@ fn test_split_rename_with_cookie_is_one_move_not_delete_plus_arrival() {
     // One file_moved op, and crucially no delete (no Nothing was written).
     assert_eq!(op_count(&repo, Some("file_moved")), 1);
     assert_eq!(op_count(&repo, Some("file_deleted")), 0);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -714,7 +690,6 @@ fn test_rename_from_clears_path() {
     executor::flush_pending(&repo).unwrap();
 
     assert_eq!(field_value(&repo, uuid, "mfr_path"), Some(Value::Nothing));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Arrival (Rename(To)) ──────────────────────────────────────────────────────
@@ -765,8 +740,6 @@ fn test_an_arrival_does_not_re_home_an_orphan_by_fingerprint() {
         Some(Value::Nothing),
         "the orphan is left for `orphan relink` to re-home"
     );
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -776,7 +749,6 @@ fn test_rename_to_without_match_creates_new_metarecord() {
     enqueue(&repo, &[FsEvent::RenameTo("/fresh.txt".into())]);
     executor::flush_pending(&repo).unwrap();
     assert!(resolve(&repo, "/fresh.txt").is_some());
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Watch activity: the operations a flush writes (doc "Watch activity") ───────
@@ -845,8 +817,6 @@ fn test_modify_data_refreshes_and_invalidates_hashes() {
     assert_eq!(field_value(&repo, uuid, "mfr_size"), Some(Value::Int(19)));
     assert_eq!(field_value(&repo, uuid, "mfr_partial_hash"), None, "hashes invalidated");
     assert_eq!(field_value(&repo, uuid, "mfr_full_hash"), None);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -898,8 +868,6 @@ fn test_modify_data_invalidates_the_whole_content_derived_family() {
     // brought down to what is left of it (doc "Duplicate groups").
     assert!(field_value(&repo, group, "mf_schema").is_some());
     assert_eq!(field_value(&repo, group, "mfr_duplicate_count"), Some(Value::Int(2)));
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -950,8 +918,6 @@ fn test_an_echo_on_an_unchanged_file_keeps_the_hash_cache_and_the_group() {
         "nor the duplicate group it justified"
     );
     assert_eq!(revision_count(&repo), revisions_before, "and must write no revision at all");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -990,8 +956,6 @@ fn test_remove_clears_the_duplicate_group_but_keeps_the_hashes() {
         Some(Value::String("bbbb".into())),
         "the hashes must survive an orphaning — they re-home the file"
     );
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1046,22 +1010,19 @@ fn test_removing_a_member_dissolves_a_pair_and_updates_a_bigger_group() {
         );
     }
     assert_eq!(field_value(&repo, members[0], "mfr_duplicate_group"), None);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Compaction and grouping ───────────────────────────────────────────────────
 
 #[test]
 fn test_compaction_create_then_remove_writes_nothing() {
-    let (repo, root, _) = setup("compact1");
+    let (repo, _root, _) = setup("compact1");
     enqueue(&repo, &[FsEvent::Create("/ghost.txt".into()), FsEvent::Remove("/ghost.txt".into())]);
     let revisions_before = revision_count(&repo);
     executor::flush_pending(&repo).unwrap();
 
     assert!(resolve(&repo, "/ghost.txt").is_none());
     assert_eq!(revision_count(&repo), revisions_before, "no revision for a fully-compacted buffer");
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1080,7 +1041,6 @@ fn test_compaction_create_then_rename_creates_at_destination() {
     assert!(resolve(&repo, "/final.txt").is_some());
     assert!(resolve(&repo, "/initial.txt").is_none());
     assert_eq!(op_count(&repo, Some("file_moved")), 0);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1109,7 +1069,6 @@ fn test_compaction_collapses_repeated_modify() {
         "expected a single compacted modify, got {} ops",
         ops_after - ops_before
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1140,8 +1099,6 @@ fn test_compaction_absorbs_notify_rename_triplet() {
         Some(Value::Nothing),
         "the From event must not orphan the entry"
     );
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1177,8 +1134,6 @@ fn test_groups_become_separate_revisions() {
             .len()
     };
     assert!(create_revs >= 1);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Idempotent refresh (doc "Suppressing sync's echoes") ─────────────────────────
@@ -1214,8 +1169,6 @@ fn test_modify_data_on_unchanged_file_is_idempotent() {
         0,
         "no file_modified operation for an unchanged file"
     );
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Resilience ────────────────────────────────────────────────────────────────
@@ -1592,9 +1545,8 @@ fn test_a_directory_arriving_whole_reports_its_scan() {
 /// carry a line per repository that had no backlog at all.
 #[test]
 fn test_an_empty_flush_reports_nothing() {
-    let (repo, root, _) = setup("reported-empty");
+    let (repo, _root, _) = setup("reported-empty");
     assert!(record_flush(&repo).is_empty(), "an empty flush has nothing to say");
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Naming the event is not enough when the event itself is slow: the cost of

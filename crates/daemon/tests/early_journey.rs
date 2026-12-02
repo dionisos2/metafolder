@@ -121,8 +121,6 @@ async fn test_first_minutes_of_a_repository(regime: Regime) {
     .await;
     reconcile_agrees(&app, &repo, "deleted file").await;
     assert_eq!(orphan_count(&app, &repo).await, 1, "the deleted file's record is preserved");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// The same oracle for the operation a user reaches for constantly: moving a
@@ -151,8 +149,6 @@ async fn test_moving_a_folder_keeps_the_watcher_and_reconcile_in_agreement(regim
     reconcile_agrees(&app, &repo, "new file in the moved folder").await;
 
     assert_eq!(orphan_count(&app, &repo).await, 0, "a move must orphan nothing");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// A repository holding `files` (repo-relative, parents made) once the watcher

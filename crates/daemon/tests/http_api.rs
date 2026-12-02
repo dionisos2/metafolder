@@ -216,8 +216,6 @@ async fn test_init_load_and_list_repos() {
         request(&app, "POST", "/repos/load", Some(json!({"root": root.to_str().unwrap()}))).await;
     assert_eq!(status, StatusCode::OK, "load failed: {body}");
     assert_eq!(body["repo_uuid"].as_str().unwrap(), repo);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -236,8 +234,6 @@ async fn test_init_with_explicit_name_is_reflected_in_the_repo_list() {
 
     let (_, repos) = request(&app, "GET", "/repos", None).await;
     assert_eq!(repos[0]["name"].as_str().unwrap(), "My Music");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -284,7 +280,6 @@ async fn test_loading_a_duplicate_name_is_a_conflict() {
     assert_eq!(status, StatusCode::OK, "a refused init left a repository behind: {body}");
 
     std::fs::remove_dir_all(root_a).unwrap();
-    std::fs::remove_dir_all(root_b).unwrap();
 }
 
 #[tokio::test]
@@ -596,7 +591,7 @@ async fn test_renaming_a_field_moves_every_value() {
 
 #[tokio::test]
 async fn test_create_get_delete_metarecord() {
-    let (app, repo, root) = app_with_repo("crud").await;
+    let (app, repo, _root) = app_with_repo("crud").await;
 
     let created = create_metarecord(
         &app,
@@ -624,8 +619,6 @@ async fn test_create_get_delete_metarecord() {
     let (status, _) =
         request(&app, "GET", &format!("/repos/{repo}/metarecords/{uuid}"), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // The filesystem root metarecord anchors every path in the repository: without
@@ -635,7 +628,7 @@ async fn test_create_get_delete_metarecord() {
 // (doc "Referential integrity of a forest").
 #[tokio::test]
 async fn test_the_repository_root_metarecord_cannot_be_deleted() {
-    let (app, repo, root) = app_with_repo("root_kept").await;
+    let (app, repo, _root) = app_with_repo("root_kept").await;
 
     // The root metarecord: the `mfr_path` forest root named "" (doc "TreeRef path conventions"
     // "The root directory metarecord").
@@ -684,23 +677,20 @@ async fn test_the_repository_root_metarecord_cannot_be_deleted() {
     let (status, _) =
         request(&app, "DELETE", &format!("/repos/{repo}/metarecords/{other}"), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_get_unknown_record_is_not_found() {
-    let (app, repo, root) = app_with_repo("get404").await;
+    let (app, repo, _root) = app_with_repo("get404").await;
     let bogus = Uuid::new_v4().as_simple().to_string();
     let (status, _) =
         request(&app, "GET", &format!("/repos/{repo}/metarecords/{bogus}"), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_patch_sets_field_and_bumps_version() {
-    let (app, repo, root) = app_with_repo("patch").await;
+    let (app, repo, _root) = app_with_repo("patch").await;
     let created = create_metarecord(
         &app,
         &repo,
@@ -736,13 +726,11 @@ async fn test_patch_sets_field_and_bumps_version() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_field_append_replace_delete() {
-    let (app, repo, root) = app_with_repo("fields").await;
+    let (app, repo, _root) = app_with_repo("fields").await;
     let created = create_metarecord(
         &app,
         &repo,
@@ -790,15 +778,13 @@ async fn test_field_append_replace_delete() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, got) = request(&app, "GET", &format!("/repos/{repo}/metarecords/{uuid}"), None).await;
     assert_eq!(got["fields"].as_array().unwrap().len(), 1);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Reserved fields ───────────────────────────────────────────────────────────
 
 #[tokio::test]
 async fn test_reserved_fields_require_force() {
-    let (app, repo, root) = app_with_repo("reserved").await;
+    let (app, repo, _root) = app_with_repo("reserved").await;
 
     // Creating with an mfr_* field without force → 400.
     let (status, body) = request(
@@ -861,15 +847,13 @@ async fn test_reserved_fields_require_force() {
     let (status, _) =
         request(&app, "DELETE", &size, Some(json!({"value": held["value"], "force": true}))).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── TreeRef validation through the API ────────────────────────────────────────
 
 #[tokio::test]
 async fn test_tree_ref_validation_is_bad_request() {
-    let (app, repo, root) = app_with_repo("treeref").await;
+    let (app, repo, _root) = app_with_repo("treeref").await;
     let parent = Uuid::new_v4().as_simple().to_string();
     let (status, body) = request(
         &app,
@@ -880,7 +864,6 @@ async fn test_tree_ref_validation_is_bad_request() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "got: {body}");
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -905,7 +888,7 @@ async fn test_a_second_tree_position_is_bad_request() {
 
 #[tokio::test]
 async fn test_tree_resolve_endpoint() {
-    let (app, repo, root_dir) = app_with_repo("treeresolve").await;
+    let (app, repo, _root_dir) = app_with_repo("treeresolve").await;
     // A custom (non-reserved) TreeRef field: the endpoint is general, mfr_path
     // is only the default. The repo already owns the mfr_path root.
     let treeref = |parent: Option<&str>, name: &str| {
@@ -938,13 +921,11 @@ async fn test_tree_resolve_endpoint() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body[&jazz], json!([]));
-
-    std::fs::remove_dir_all(root_dir).unwrap();
 }
 
 #[tokio::test]
 async fn test_read_a_named_set_via_uuid_in() {
-    let (app, repo, root_dir) = app_with_repo("uuidinread").await;
+    let (app, repo, _root_dir) = app_with_repo("uuidinread").await;
     let uuid = |m: Value| m["uuid"].as_str().unwrap().to_string();
     let a = uuid(
         create_metarecord(
@@ -978,15 +959,13 @@ async fn test_read_a_named_set_via_uuid_in() {
     let by_uuid = |u: &str| objs.iter().find(|o| o["uuid"] == json!(u)).unwrap();
     assert_eq!(by_uuid(&a)["uuid"], json!(a));
     assert_eq!(by_uuid(&b)["fields"][0]["name"], json!("genre"));
-
-    std::fs::remove_dir_all(root_dir).unwrap();
 }
 
 // ── Listing and pagination ────────────────────────────────────────────────────
 
 #[tokio::test]
 async fn test_list_metadata_plain_and_paginated() {
-    let (app, repo, root) = app_with_repo("page").await;
+    let (app, repo, _root) = app_with_repo("page").await;
     for i in 0..5 {
         create_metarecord(
             &app,
@@ -1034,15 +1013,13 @@ async fn test_list_metadata_plain_and_paginated() {
     // Invalid cursor → 400.
     let (status, _) = query(json!({"query": all_q, "limit": 4, "cursor": "zzz"})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── One value type per field name + retype ─────────────────────────────────────
 
 #[tokio::test]
 async fn test_conflicting_value_type_rejected() {
-    let (app, repo, root) = app_with_repo("typeconflict").await;
+    let (app, repo, _root) = app_with_repo("typeconflict").await;
     create_metarecord(
         &app,
         &repo,
@@ -1058,12 +1035,11 @@ async fn test_conflicting_value_type_rejected() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "body: {body}");
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_retype_endpoint_converts_and_relocks() {
-    let (app, repo, root) = app_with_repo("retype").await;
+    let (app, repo, _root) = app_with_repo("retype").await;
     let m = create_metarecord(
         &app,
         &repo,
@@ -1098,12 +1074,11 @@ async fn test_retype_endpoint_converts_and_relocks() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_retype_endpoint_to_tree_ref() {
-    let (app, repo, root) = app_with_repo("retypetree").await;
+    let (app, repo, _root) = app_with_repo("retypetree").await;
     // A string field holding a root path "/tags" becomes a TreeRef root node.
     let m = create_metarecord(
         &app,
@@ -1129,12 +1104,11 @@ async fn test_retype_endpoint_to_tree_ref() {
     assert_eq!(cat["value"]["type"], "tree_ref");
     assert_eq!(cat["value"]["value"]["name"], "tags");
     assert_eq!(cat["value"]["value"]["parent"], serde_json::Value::Null);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_retype_rejects_reserved_and_unknown_type() {
-    let (app, repo, root) = app_with_repo("retyperej").await;
+    let (app, repo, _root) = app_with_repo("retyperej").await;
     // Reserved field: rejected unconditionally.
     let (status, _) = request(
         &app,
@@ -1154,7 +1128,6 @@ async fn test_retype_rejects_reserved_and_unknown_type() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -1191,8 +1164,6 @@ async fn unload_removes_repo_and_releases_the_lock() {
         request(&app, "POST", "/repos/load", Some(json!({"root": root.to_str().unwrap()}))).await;
     assert_eq!(status, StatusCode::OK, "reload failed: {body}");
     assert_eq!(body["repo_uuid"].as_str().unwrap(), repo);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -1244,12 +1215,11 @@ async fn test_repo_info_and_rename() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     std::fs::remove_dir_all(root).unwrap();
-    std::fs::remove_dir_all(other).unwrap();
 }
 
 #[tokio::test]
 async fn test_record_field_by_name_get_set_unset() {
-    let (app, repo, root) = app_with_repo("fieldbyname").await;
+    let (app, repo, _root) = app_with_repo("fieldbyname").await;
     let created = create_metarecord(
         &app,
         &repo,
@@ -1288,8 +1258,6 @@ async fn test_record_field_by_name_get_set_unset() {
     let (_, got) =
         request(&app, "GET", &format!("/repos/{repo}/metarecords/{uuid}/fields/tag"), None).await;
     assert_eq!(got["values"].as_array().unwrap().len(), 0, "field is now unknown");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Field-name enumeration (GET /repos/:repo/fields) ──────────────────────────
@@ -1306,7 +1274,7 @@ fn field_pairs(body: &Value) -> std::collections::HashSet<String> {
 
 #[tokio::test]
 async fn test_tree_roots_lists_forest_roots() {
-    let (app, repo, root) = app_with_repo("treeroots").await;
+    let (app, repo, _root) = app_with_repo("treeroots").await;
     let treeref = |parent: Option<&str>, name: &str| {
         json!([{"name": "cat",
             "value": {"type": "tree_ref", "value": {"parent": parent, "name": name}}}])
@@ -1334,13 +1302,11 @@ async fn test_tree_roots_lists_forest_roots() {
     assert_eq!(status, StatusCode::OK, "got: {body}");
     assert_eq!(body.as_array().unwrap().len(), 1, "one mfr_path root: {body}");
     assert_eq!(body[0]["name"], "");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_tree_children_lists_direct_children() {
-    let (app, repo, root) = app_with_repo("treechildren").await;
+    let (app, repo, _root) = app_with_repo("treechildren").await;
     let treeref = |parent: Option<&str>, name: &str| {
         json!([{"name": "cat",
             "value": {"type": "tree_ref", "value": {"parent": parent, "name": name}}}])
@@ -1370,13 +1336,11 @@ async fn test_tree_children_lists_direct_children() {
         request(&app, "GET", &format!("/repos/{repo}/tree/children?field=cat&uuid={jazz}"), None)
             .await;
     assert_eq!(leaf.as_array().unwrap().len(), 0, "a leaf has no children: {leaf}");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_list_fields_distinct_names_and_types() {
-    let (app, repo, root) = app_with_repo("listfields").await;
+    let (app, repo, _root) = app_with_repo("listfields").await;
 
     // A few metarecords with assorted field types. `tag` (ref) appears on two
     // metarecords — it must be reported once. `note` is set to Nothing — an
@@ -1439,13 +1403,11 @@ async fn test_list_fields_distinct_names_and_types() {
         request(&app, "GET", &format!("/repos/{repo}/fields?type=ref"), None).await;
     assert_eq!(status, StatusCode::OK, "got: {body}");
     assert_eq!(field_pairs(&body), std::collections::HashSet::from(["tag:ref".to_string()]));
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_list_fields_sees_a_field_added_by_a_write() {
-    let (app, repo, root) = app_with_repo("fieldsafterwrite").await;
+    let (app, repo, _root) = app_with_repo("fieldsafterwrite").await;
     create_metarecord(
         &app,
         &repo,
@@ -1467,13 +1429,11 @@ async fn test_list_fields_sees_a_field_added_by_a_write() {
         field_pairs(&after).contains("brandnew:string"),
         "a field added by a write must appear: {after}"
     );
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_direct_resolve_tree_one_record() {
-    let (app, repo, root) = app_with_repo("resolveone").await;
+    let (app, repo, _root) = app_with_repo("resolveone").await;
     let treeref = |parent: Option<&str>, name: &str| {
         json!([{"name": "cat",
             "value": {"type": "tree_ref", "value": {"parent": parent, "name": name}}}])
@@ -1491,15 +1451,13 @@ async fn test_direct_resolve_tree_one_record() {
     .await;
     assert_eq!(status, StatusCode::OK, "got: {body}");
     assert_eq!(body["paths"], json!(["all/music"]));
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_resolve_tree_path_to_uuid() {
     // The inverse of resolve-tree: a repo-root-relative path resolves to the
     // uuid of the node at that path (used to set a TreeRef value from a path).
-    let (app, repo, root) = app_with_repo("resolvepath").await;
+    let (app, repo, _root) = app_with_repo("resolvepath").await;
     let treeref = |parent: Option<&str>, name: &str| {
         json!([{"name": "cat",
             "value": {"type": "tree_ref", "value": {"parent": parent, "name": name}}}])
@@ -1530,8 +1488,6 @@ async fn test_resolve_tree_path_to_uuid() {
     let (status, body) = resolve("all/nope").await;
     assert_eq!(status, StatusCode::OK, "got: {body}");
     assert!(body["uuid"].is_null(), "absent path is null: {body}");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── expected_version (doc "Conditional writes") ───────────────────────────
@@ -1582,7 +1538,7 @@ async fn test_expected_version_precondition() {
 
 #[tokio::test]
 async fn test_create_metarecord_with_supplied_uuid() {
-    let (app, repo, root) = app_with_repo("supplied_uuid").await;
+    let (app, repo, _root) = app_with_repo("supplied_uuid").await;
     let uuid = Uuid::new_v4().as_simple().to_string();
 
     // A caller-supplied UUID is honoured (used by sync bare-record creation).
@@ -1613,8 +1569,6 @@ async fn test_create_metarecord_with_supplied_uuid() {
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// doc "No duplicate rows": the single-record append is idempotent,
@@ -1708,7 +1662,7 @@ fn bulk_uri(repo: &str) -> String {
 async fn test_bulk_create_writes_one_revision_at_the_supplied_uuids() {
     // The whole point of the endpoint: N metarecords, one write — not N
     // writes and N fsyncs.
-    let (app, repo, root) = app_with_repo("bulk_one_revision").await;
+    let (app, repo, _root) = app_with_repo("bulk_one_revision").await;
     let before = revision_count(&app, &repo).await;
 
     let uuids: Vec<String> = (0..5).map(|_| Uuid::new_v4().as_simple().to_string()).collect();
@@ -1739,8 +1693,6 @@ async fn test_bulk_create_writes_one_revision_at_the_supplied_uuids() {
             request(&app, "GET", &format!("/repos/{repo}/metarecords/{u}"), None).await;
         assert_eq!(status, StatusCode::OK, "metarecord {u} must exist");
     }
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -1748,7 +1700,7 @@ async fn test_bulk_create_at_the_same_uuid_restores_the_original_version() {
     // The property the whole trash redesign rests on: a version is a hash of
     // the metarecord's content, so recreating one at its uuid with its fields
     // gives it back the exact version it had. Nothing carries the version.
-    let (app, repo, root) = app_with_repo("bulk_version").await;
+    let (app, repo, _root) = app_with_repo("bulk_version").await;
     let uuid = Uuid::new_v4().as_simple().to_string();
     let fields = json!([
         {"name": "tag", "value": {"type": "string", "value": "jazz"}},
@@ -1784,15 +1736,13 @@ async fn test_bulk_create_at_the_same_uuid_restores_the_original_version() {
         original,
         "the version comes back with the content"
     );
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_bulk_create_conflicts_on_an_existing_uuid_and_writes_nothing() {
     // All-or-nothing: the batch is one transaction, so a single taken uuid
     // leaves the repository exactly as it was.
-    let (app, repo, root) = app_with_repo("bulk_conflict").await;
+    let (app, repo, _root) = app_with_repo("bulk_conflict").await;
     let taken = Uuid::new_v4().as_simple().to_string();
     let fresh = Uuid::new_v4().as_simple().to_string();
     let (status, _) = request(
@@ -1821,8 +1771,6 @@ async fn test_bulk_create_conflicts_on_an_existing_uuid_and_writes_nothing() {
         request(&app, "GET", &format!("/repos/{repo}/metarecords/{fresh}"), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "the record before the conflict is rolled back too");
     assert_eq!(revision_count(&app, &repo).await, before, "a failed batch writes no revision");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -1830,7 +1778,7 @@ async fn test_bulk_create_skip_existing_leaves_the_existing_one_alone() {
     // What both known callers need: a subtree restore meets nodes the watcher
     // already re-tracked, and sync's bare-record creation swallows "already
     // exists" by hand today.
-    let (app, repo, root) = app_with_repo("bulk_skip").await;
+    let (app, repo, _root) = app_with_repo("bulk_skip").await;
     let taken = Uuid::new_v4().as_simple().to_string();
     let fresh = Uuid::new_v4().as_simple().to_string();
     let (status, existing) = request(
@@ -1864,15 +1812,13 @@ async fn test_bulk_create_skip_existing_leaves_the_existing_one_alone() {
     let (status, _) =
         request(&app, "GET", &format!("/repos/{repo}/metarecords/{fresh}"), None).await;
     assert_eq!(status, StatusCode::OK);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_bulk_create_generates_uuids_when_absent() {
     // A general bulk create, not a restore tool: an omitted uuid is drawn by
     // the daemon, and the response is how the caller learns it.
-    let (app, repo, root) = app_with_repo("bulk_generated").await;
+    let (app, repo, _root) = app_with_repo("bulk_generated").await;
     let (status, body) = request(
         &app,
         "POST",
@@ -1895,8 +1841,6 @@ async fn test_bulk_create_generates_uuids_when_absent() {
         .await;
         assert_eq!(status, StatusCode::OK);
     }
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -1904,7 +1848,7 @@ async fn test_bulk_create_applies_records_in_order_so_a_parent_precedes_its_chil
     // The forest rejects a TreeRef whose parent has no row, so the order given
     // is the order applied and the caller sorts parent-first
     // (`core::trash::relink_order` is that helper).
-    let (app, repo, root) = app_with_repo("bulk_order").await;
+    let (app, repo, _root) = app_with_repo("bulk_order").await;
     let parent = Uuid::new_v4().as_simple().to_string();
     let child = Uuid::new_v4().as_simple().to_string();
     let parent_record = json!({"uuid": parent, "fields": [
@@ -1937,13 +1881,11 @@ async fn test_bulk_create_applies_records_in_order_so_a_parent_precedes_its_chil
     .await;
     assert_eq!(status, StatusCode::OK, "parent-first must be accepted: {body}");
     assert_eq!(body["created"], 2);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_bulk_create_rejects_a_batch_over_the_cap() {
-    let (app, repo, root) = app_with_repo("bulk_cap").await;
+    let (app, repo, _root) = app_with_repo("bulk_cap").await;
     let records: Vec<Value> = (0..1001).map(|_| json!({"fields": []})).collect();
     let (status, body) =
         request(&app, "POST", &bulk_uri(&repo), Some(json!({"metarecords": records}))).await;
@@ -1953,13 +1895,11 @@ async fn test_bulk_create_rejects_a_batch_over_the_cap() {
         "the error must name the limit: {body}"
     );
     assert_eq!(revision_count(&app, &repo).await, 1, "nothing is attempted past the cap");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_bulk_create_reserved_field_needs_force() {
-    let (app, repo, root) = app_with_repo("bulk_reserved").await;
+    let (app, repo, _root) = app_with_repo("bulk_reserved").await;
     let record = json!({"fields": [{"name": "mfr_size", "value": {"type": "int", "value": 1}}]});
 
     let (status, _) =
@@ -1976,8 +1916,6 @@ async fn test_bulk_create_reserved_field_needs_force() {
     .await;
     assert_eq!(status, StatusCode::OK, "force must let it through: {body}");
     assert_eq!(body["created"], 1);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Trashing: deleting metarecords on the trash-bin's behalf ────────────────
@@ -1998,7 +1936,7 @@ async fn newest_revision_origin(app: &Router, repo: &str) -> Value {
 async fn test_trash_delete_writes_one_revision_stamped_trash() {
     // A trashing is one write — one thing to undo — and it says who asked
     // for it, so a revert later knows the bytes are in the trash-bin.
-    let (app, repo, root) = app_with_repo("trash_stamp").await;
+    let (app, repo, _root) = app_with_repo("trash_stamp").await;
     let uuids: Vec<String> = {
         let mut v = Vec::new();
         for i in 0..3 {
@@ -2026,15 +1964,13 @@ async fn test_trash_delete_writes_one_revision_stamped_trash() {
             request(&app, "GET", &format!("/repos/{repo}/metarecords/{u}"), None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_trash_delete_refuses_a_reference_from_outside_the_set() {
     // Deleting a referenced metarecord would leave the reference dangling. The
     // refusal names the referrer, and nothing is written.
-    let (app, repo, root) = app_with_repo("trash_refs").await;
+    let (app, repo, _root) = app_with_repo("trash_refs").await;
     let target = create_metarecord(&app, &repo, json!([])).await;
     let target_uuid = target["uuid"].as_str().unwrap().to_string();
     let referrer = create_metarecord(
@@ -2056,8 +1992,6 @@ async fn test_trash_delete_refuses_a_reference_from_outside_the_set() {
     let (status, _) =
         request(&app, "GET", &format!("/repos/{repo}/metarecords/{target_uuid}"), None).await;
     assert_eq!(status, StatusCode::OK, "nothing is written on a refusal");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -2065,7 +1999,7 @@ async fn test_trash_delete_ignores_references_from_within_the_set() {
     // A subtree's own internal references travel with it and come back
     // together. Refusing on those would make it impossible to trash a folder
     // whose files reference each other.
-    let (app, repo, root) = app_with_repo("trash_internal_refs").await;
+    let (app, repo, _root) = app_with_repo("trash_internal_refs").await;
     let target = create_metarecord(&app, &repo, json!([])).await;
     let target_uuid = target["uuid"].as_str().unwrap().to_string();
     let referrer = create_metarecord(
@@ -2085,13 +2019,11 @@ async fn test_trash_delete_ignores_references_from_within_the_set() {
     .await;
     assert_eq!(status, StatusCode::OK, "an internal reference must not refuse: {body}");
     assert_eq!(body["deleted"], 2);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_trash_delete_force_breaks_the_reference() {
-    let (app, repo, root) = app_with_repo("trash_force").await;
+    let (app, repo, _root) = app_with_repo("trash_force").await;
     let target = create_metarecord(&app, &repo, json!([])).await;
     let target_uuid = target["uuid"].as_str().unwrap().to_string();
     create_metarecord(
@@ -2110,15 +2042,13 @@ async fn test_trash_delete_force_breaks_the_reference() {
     .await;
     assert_eq!(status, StatusCode::OK, "force must override the refusal: {body}");
     assert_eq!(body["deleted"], 1);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_trash_delete_refuses_when_a_tree_child_would_dangle() {
     // A TreeRef child points at its parent: deleting the parent alone would
     // leave the child's position unresolvable.
-    let (app, repo, root) = app_with_repo("trash_tree_refs").await;
+    let (app, repo, _root) = app_with_repo("trash_tree_refs").await;
     let parent = create_metarecord(
         &app,
         &repo,
@@ -2138,6 +2068,4 @@ async fn test_trash_delete_refuses_when_a_tree_child_would_dangle() {
     let (status, body) =
         request(&app, "POST", &trash_uri(&repo), Some(json!({"uuids": [parent_uuid]}))).await;
     assert_eq!(status, StatusCode::CONFLICT, "a tree child must hold its parent back: {body}");
-
-    std::fs::remove_dir_all(root).unwrap();
 }

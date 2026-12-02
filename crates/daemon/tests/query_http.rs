@@ -67,7 +67,7 @@ async fn create(app: &Router, repo: &str, fields: Value) -> String {
 
 #[tokio::test]
 async fn test_query_returns_uuids_by_default() {
-    let (app, repo, root) = setup("uuids").await;
+    let (app, repo, _root) = setup("uuids").await;
     let a =
         create(&app, &repo, json!([{"name": "tag", "value": {"type": "string", "value": "jazz"}}]))
             .await;
@@ -85,8 +85,6 @@ async fn test_query_returns_uuids_by_default() {
     .await;
     assert_eq!(status, StatusCode::OK, "query failed: {body}");
     assert_eq!(body, json!([a]));
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -95,7 +93,7 @@ async fn test_invalid_regex_is_rejected() {
     // pattern first. An unusable one must still reach the user as a 400 and not
     // as an empty result — nor as the 500 an index decline is now — so
     // `query_validate` compiles it upfront and rejects it there.
-    let (app, repo, root) = setup("badregex").await;
+    let (app, repo, _root) = setup("badregex").await;
     create(&app, &repo, json!([{"name": "label", "value": {"type": "string", "value": "x"}}]))
         .await;
 
@@ -109,8 +107,6 @@ async fn test_invalid_regex_is_rejected() {
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "pattern {pattern:?} gave {body}");
     }
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -153,7 +149,7 @@ async fn test_osm_path_on_a_string_field_is_rejected() {
     // evaluation (`query_validate`), from the field's stored type — an index
     // that quietly answered "no rows" would turn a user error into a silent
     // empty result.
-    let (app, repo, root) = setup("osmtype").await;
+    let (app, repo, _root) = setup("osmtype").await;
     create(&app, &repo, json!([{"name": "label", "value": {"type": "string", "value": "jazz"}}]))
         .await;
 
@@ -170,8 +166,6 @@ async fn test_osm_path_on_a_string_field_is_rejected() {
         body["error"].as_str().unwrap_or_default().contains("osmd"),
         "the error should point at osmd: {body}"
     );
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -181,7 +175,7 @@ async fn test_type_dependent_rejections_are_made_before_evaluation() {
     // are made upfront now, from the index's own type map (doc "No operand runs in SQL"): each of
     // these is a 400, not an empty result, and
     // none of them reaches an engine.
-    let (app, repo, root) = setup("typecheck").await;
+    let (app, repo, _root) = setup("typecheck").await;
     create(&app, &repo, json!([{"name": "label", "value": {"type": "string", "value": "jazz"}}]))
         .await;
 
@@ -222,8 +216,6 @@ async fn test_type_dependent_rejections_are_made_before_evaluation() {
             "the error should name '{needle}': {body}"
         );
     }
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -234,7 +226,7 @@ async fn test_exact_node_path_query_is_served_by_the_index() {
     // no node), the same answer the oracle gives. Without the node seed the
     // index reports Unsupported — which used to mean a fall back to a full SQL
     // scan (correct, and the reason this shape was slow) and now means a 500.
-    let (app, repo, root) = setup("exactnode").await;
+    let (app, repo, _root) = setup("exactnode").await;
     let tref = |parent: Option<&str>, name: &str| {
         json!([{"name": "mfr_path",
                 "value": {"type": "tree_ref", "value": {"parent": parent, "name": name}}}])
@@ -295,8 +287,6 @@ async fn test_exact_node_path_query_is_served_by_the_index() {
     .await;
     assert_eq!(status, StatusCode::OK, "query failed: {body}");
     assert_eq!(body.as_array().unwrap().len(), 2, "value aspect match: {body}");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -305,7 +295,7 @@ async fn test_matches_query_paginates_across_count_boundary() {
     // choice must not depend on `count`, or page 1 (with count) and page 2
     // (without) would run on different engines and the cursor from one would be
     // rejected by the other. A paginated Matches query must page cleanly.
-    let (app, repo, root) = setup("matchespage").await;
+    let (app, repo, _root) = setup("matchespage").await;
     let mut all = Vec::new();
     for i in 0..5 {
         all.push(
@@ -360,13 +350,11 @@ async fn test_matches_query_paginates_across_count_boundary() {
     let mut want = all.clone();
     want.sort();
     assert_eq!(seen, want, "every match returned exactly once across pages");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_query_select_fields_and_star() {
-    let (app, repo, root) = setup("select").await;
+    let (app, repo, _root) = setup("select").await;
     let _ = create(
         &app,
         &repo,
@@ -411,13 +399,11 @@ async fn test_query_select_fields_and_star() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body[0]["fields"].as_array().unwrap().len(), 3);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_query_sort_and_pagination_envelope() {
-    let (app, repo, root) = setup("sortpage").await;
+    let (app, repo, _root) = setup("sortpage").await;
     for i in 0..5 {
         create(
             &app,
@@ -447,13 +433,11 @@ async fn test_query_sort_and_pagination_envelope() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(page2["results"].as_array().unwrap().len(), 2);
     assert!(page2["next_cursor"].is_null());
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_query_count_reports_the_full_total() {
-    let (app, repo, root) = setup("count").await;
+    let (app, repo, _root) = setup("count").await;
     for i in 0..5 {
         create(&app, &repo, json!([{"name": "n", "value": {"type": "int", "value": i}}])).await;
     }
@@ -490,8 +474,6 @@ async fn test_query_count_reports_the_full_total() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -500,7 +482,7 @@ async fn test_query_path_target_sort_and_count() {
     // HTTP. Building the tree through the API also proves manual TreeRef writes
     // keep the (complete) forest in sync: if they did not, the path would
     // fail to resolve and the result would be wrong/empty.
-    let (app, repo, root) = setup("pathsort").await;
+    let (app, repo, _root) = setup("pathsort").await;
     let node = |parent: Option<&str>, name: &str, rate: Option<i64>| {
         let mut fields = vec![json!({"name": "cat",
             "value": {"type": "tree_ref", "value": {"parent": parent, "name": name}}})];
@@ -542,8 +524,6 @@ async fn test_query_path_target_sort_and_count() {
     assert_eq!(status, StatusCode::OK, "{page}");
     assert_eq!(page["total"], json!(0));
     assert_eq!(page["results"].as_array().unwrap().len(), 0);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -551,7 +531,7 @@ async fn test_query_rejects_meaningless_comparisons_with_400() {
     // The route rejects ill-defined comparisons upfront (before choosing an
     // engine), so a bad query never silently runs O(n) or returns confusing
     // rows — it is a clean 400.
-    let (app, repo, root) = setup("badcmp").await;
+    let (app, repo, _root) = setup("badcmp").await;
     for bad in [
         // ordered comparison on a bool
         json!({"type": "lt", "field": "flag", "value": {"type": "bool", "value": true}}),
@@ -570,7 +550,6 @@ async fn test_query_rejects_meaningless_comparisons_with_400() {
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "should reject {bad}: {body}");
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -624,8 +603,6 @@ async fn test_query_correct_after_async_load() {
     let results: Vec<&str> =
         page["results"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
     assert_eq!(results, vec![hi.as_str(), lo.as_str()], "rate desc: hi(9), lo(1)");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -674,7 +651,7 @@ async fn test_delete_by_query() {
 
 #[tokio::test]
 async fn test_batch_set() {
-    let (app, repo, root) = setup("set").await;
+    let (app, repo, _root) = setup("set").await;
     for genre in ["jazz", "jazz", "rock"] {
         create(
             &app,
@@ -722,13 +699,11 @@ async fn test_batch_set() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_query_uuid_in_selects_the_named_set() {
-    let (app, repo, root) = setup("uuid_in").await;
+    let (app, repo, _root) = setup("uuid_in").await;
     let a = create(&app, &repo, json!([{"name": "g", "value": {"type": "string", "value": "x"}}]))
         .await;
     let b = create(&app, &repo, json!([{"name": "g", "value": {"type": "string", "value": "y"}}]))
@@ -762,13 +737,11 @@ async fn test_query_uuid_in_selects_the_named_set() {
     )
     .await;
     assert_eq!(none.as_array().unwrap().len(), 0);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_batch_set_multi_value() {
-    let (app, repo, root) = setup("set_multi").await;
+    let (app, repo, _root) = setup("set_multi").await;
     for genre in ["jazz", "jazz", "rock"] {
         create(
             &app,
@@ -843,13 +816,11 @@ async fn test_batch_set_multi_value() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_batch_add() {
-    let (app, repo, root) = setup("add").await;
+    let (app, repo, _root) = setup("add").await;
     for genre in ["jazz", "jazz", "rock"] {
         create(
             &app,
@@ -914,8 +885,6 @@ async fn test_batch_add() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// The set layer speaks one vocabulary with the CLI and the GUI:
@@ -925,7 +894,7 @@ async fn test_batch_add() {
 /// built against it fails loudly (hence the `API_VERSION` bump).
 #[tokio::test]
 async fn test_batch_append_route_is_gone() {
-    let (app, repo, root) = setup("append-gone").await;
+    let (app, repo, _root) = setup("append-gone").await;
 
     let (status, _) = request(
         &app,
@@ -939,13 +908,11 @@ async fn test_batch_append_route_is_gone() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_remove_by_query() {
-    let (app, repo, root) = setup("remove").await;
+    let (app, repo, _root) = setup("remove").await;
     // Two metarecords, each carrying tag=test and tag=keep (multi-map).
     for _ in 0..2 {
         create(
@@ -993,13 +960,11 @@ async fn test_remove_by_query() {
     )
     .await;
     assert_eq!(kept.as_array().unwrap().len(), 2);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_set_record_reflected_in_index_query() {
-    let (app, repo, root) = setup("setrecord_idx").await;
+    let (app, repo, _root) = setup("setrecord_idx").await;
     let uuid =
         create(&app, &repo, json!([{"name": "a", "value": {"type": "int", "value": 1}}])).await;
 
@@ -1031,13 +996,11 @@ async fn test_set_record_reflected_in_index_query() {
     )
     .await;
     assert_eq!(present.as_array().unwrap().len(), 1, "new field indexed");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_batch_unset_removes_the_whole_field() {
-    let (app, repo, root) = setup("unset").await;
+    let (app, repo, _root) = setup("unset").await;
     // Two metarecords, each with two tag rows.
     for _ in 0..2 {
         create(
@@ -1078,8 +1041,6 @@ async fn test_batch_unset_removes_the_whole_field() {
     // One write per metarecord change, but bundled into one write overall.
     let (_, after) = request(&app, "GET", &format!("/repos/{repo}/log"), None).await;
     assert_eq!(revisions(&after) - revs_before, 1, "bulk unset must be one revision");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Tree paths resolve, sort and filter from the store (doc "The forest in the store") — a rename
@@ -1134,7 +1095,7 @@ async fn test_tree_paths_are_read_from_the_store_a_rename_included() {
 /// write committed before it.
 #[tokio::test]
 async fn test_a_query_sees_the_writes_committed_before_it() {
-    let (app, repo, root) = setup("freshness").await;
+    let (app, repo, _root) = setup("freshness").await;
     create(&app, &repo, json!([{"name": "rate", "value": {"type": "int", "value": 5}}])).await;
 
     let q = |min: i64| {
@@ -1154,8 +1115,6 @@ async fn test_a_query_sees_the_writes_committed_before_it() {
     assert_eq!(p["total"], json!(1), "the new rate=10 record");
     let (_, p) = request(&app, "POST", &format!("/repos/{repo}/query"), Some(q(5))).await;
     assert_eq!(p["total"], json!(2), "both records");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -1163,7 +1122,7 @@ async fn test_query_sort_on_tree_ref_uses_the_full_path() {
     // End to end: a sort on a `tree_ref` field orders by the whole path,
     // component by component (doc "Pagination and sorting") —
     // not by the last name component, which would interleave the directories.
-    let (app, repo, root) = setup("treesort").await;
+    let (app, repo, _root) = setup("treesort").await;
     let node = |parent: Option<&str>, name: &str| {
         json!([
             {"name": "cat",
@@ -1204,8 +1163,6 @@ async fn test_query_sort_on_tree_ref_uses_the_full_path() {
         "top, top/photos, top/photos/2021, top/photos/2021/a.jpg, top/photos/z.jpg, \
          then the whole top/photos-old subtree"
     );
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// doc "No duplicate rows": appending a value a match already holds
@@ -1271,7 +1228,7 @@ async fn test_multi_term_osm_path_paginates() {
     // to the rewritten query, made page 2 a 400 halfway through a search. It is
     // bound to the query as sent now (doc "How queries are evaluated"), and the
     // rewrite kept deterministic.
-    let (app, repo, root) = setup("osmpage").await;
+    let (app, repo, _root) = setup("osmpage").await;
 
     let node = |parent: Option<&str>, name: &str| {
         json!([{"name": "loc", "value": {"type": "tree_ref",
@@ -1309,8 +1266,6 @@ async fn test_multi_term_osm_path_paginates() {
     seen.sort();
     seen.dedup();
     assert_eq!(seen.len(), 10, "every ep*.mkv should be paged through exactly once");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -1320,7 +1275,7 @@ async fn test_a_rewritten_query_s_cursor_survives_a_new_match() {
     // whose leaf the forest rewrites into a set must keep that promise when
     // the set grows between two pages: a file arriving while the finder pages
     // is no reason for a 400.
-    let (app, repo, root) = setup("osmgrow").await;
+    let (app, repo, _root) = setup("osmgrow").await;
     let node = |parent: Option<&str>, name: &str| {
         json!([{"name": "loc", "value": {"type": "tree_ref",
                 "value": {"parent": parent, "name": name}}}])
@@ -1350,7 +1305,6 @@ async fn test_a_rewritten_query_s_cursor_survives_a_new_match() {
         .await;
         assert_eq!(status, StatusCode::OK, "page 2 of {query} after a new match: {page2}");
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -1360,7 +1314,7 @@ async fn test_query_limits_hold_on_every_route() {
     // a write). A wide `or` of indexable leaves was once accepted by one route
     // and rejected by another — so whether a client saw 400 depended on an
     // internal routing decision it cannot see.
-    let (app, repo, root) = setup("limits").await;
+    let (app, repo, _root) = setup("limits").await;
     create(&app, &repo, json!([{"name": "rating", "value": {"type": "int", "value": 1}}])).await;
 
     let leaf = json!({"type": "is_present", "field": "rating"});
@@ -1390,8 +1344,6 @@ async fn test_query_limits_hold_on_every_route() {
         request(&app, "POST", &format!("/repos/{repo}/query"), Some(json!({"query": wide(3)})))
             .await;
     assert_eq!(status, StatusCode::OK, "a small or was rejected: {body}");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]

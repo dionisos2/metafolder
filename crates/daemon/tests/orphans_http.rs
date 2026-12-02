@@ -101,8 +101,6 @@ async fn scan_then_clear_over_http() {
     // A second scan finds nothing (already orphaned).
     let (_, scan2) = request(&app, "POST", &format!("/repos/{repo}/orphans/scan"), None).await;
     assert_eq!(scan2["count"], 0, "scan2: {scan2}");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// `POST /orphans/mark` writes the queryable marker, and the marked set is then

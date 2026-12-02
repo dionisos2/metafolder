@@ -113,11 +113,10 @@ async fn create(app: &Router, repo: &str, fields: Value) -> (StatusCode, Value) 
 
 #[tokio::test]
 async fn test_schema_loads_and_is_returned() {
-    let (app, repo, root) = setup_with_schema("load", film_schema()).await;
+    let (app, repo, _root) = setup_with_schema("load", film_schema()).await;
     let (status, body) = request(&app, "GET", &format!("/repos/{repo}/schema"), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, film_schema());
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -125,7 +124,7 @@ async fn test_field_catalog_includes_schema_declared_fields() {
     // The schema declares `rating: int` and `name: string`; no metarecord carries
     // them yet. They must still appear in GET /fields (schema-priority merge),
     // alongside a purely data-derived field.
-    let (app, repo, root) = setup_with_schema("catalog", film_schema()).await;
+    let (app, repo, _root) = setup_with_schema("catalog", film_schema()).await;
     let (status, _) = request(
         &app,
         "POST",
@@ -159,8 +158,6 @@ async fn test_field_catalog_includes_schema_declared_fields() {
         body.as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
     assert!(names.contains(&"rating"), "schema-only int after filter: {names:?}");
     assert!(body.as_array().unwrap().iter().all(|e| e["type"] == "int"), "{body}");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -176,7 +173,7 @@ async fn test_edit_nothing_field_in_place_under_min_max_one() {
             {"field": "path", "type": "tree_ref", "min": 1, "max": 1}
         ]}]
     });
-    let (app, repo, root) = setup_with_schema("editnothing", schema).await;
+    let (app, repo, _root) = setup_with_schema("editnothing", schema).await;
 
     let (status, m) = create(
         &app,
@@ -211,7 +208,6 @@ async fn test_edit_nothing_field_in_place_under_min_max_one() {
     assert_eq!(path["value"]["type"], "nothing");
 
     let _ = uuid;
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -227,11 +223,10 @@ async fn test_schema_with_default_loads_and_is_returned() {
             ]}
         ]
     });
-    let (app, repo, root) = setup_with_schema("default", schema.clone()).await;
+    let (app, repo, _root) = setup_with_schema("default", schema.clone()).await;
     let (status, body) = request(&app, "GET", &format!("/repos/{repo}/schema"), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, schema);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -245,7 +240,6 @@ async fn test_repo_without_schema_returns_empty_schema() {
     let (status, body) = request(&app, "GET", &format!("/repos/{repo}/schema"), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, json!({"version": 1, "groups": []}));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -313,7 +307,6 @@ async fn test_invalid_schema_makes_load_fail() {
             body["error"].as_str().unwrap().to_lowercase().contains(fragment),
             "case '{name}': error must identify the problem, got {body}"
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 }
 
@@ -321,7 +314,7 @@ async fn test_invalid_schema_makes_load_fail() {
 
 #[tokio::test]
 async fn test_global_type_constraint_rejects_wrong_type() {
-    let (app, repo, root) = setup_with_schema("type", film_schema()).await;
+    let (app, repo, _root) = setup_with_schema("type", film_schema()).await;
 
     // rating must be an Int wherever it appears.
     let (status, body) = create(
@@ -342,13 +335,11 @@ async fn test_global_type_constraint_rejects_wrong_type() {
     let (status, _) =
         create(&app, &repo, json!([{"name": "rating", "value": {"type": "nothing"}}])).await;
     assert_eq!(status, StatusCode::OK);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_per_type_cardinality() {
-    let (app, repo, root) = setup_with_schema("card", film_schema()).await;
+    let (app, repo, _root) = setup_with_schema("card", film_schema()).await;
 
     // A film: rating is capped at one row; untyped metarecords are not.
     let (status, film) = create(
@@ -409,13 +400,11 @@ async fn test_per_type_cardinality() {
     let (status, _) =
         request(&app, "DELETE", &format!("/repos/{repo}/metarecords/{film_uuid}"), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_delta_validation_ignores_untouched_fields() {
-    let (app, repo, root) = setup_with_schema("delta", film_schema()).await;
+    let (app, repo, _root) = setup_with_schema("delta", film_schema()).await;
 
     // A metarecord violating the rating constraint is created while the schema
     // ignores it (rating written as int first, then the schema reloaded with
@@ -449,13 +438,11 @@ async fn test_delta_validation_ignores_untouched_fields() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_batch_set_rolls_back_on_violation() {
-    let (app, repo, root) = setup_with_schema("batch", film_schema()).await;
+    let (app, repo, _root) = setup_with_schema("batch", film_schema()).await;
     for genre in ["a", "b"] {
         create(
             &app,
@@ -486,15 +473,13 @@ async fn test_batch_set_rolls_back_on_violation() {
     )
     .await;
     assert_eq!(rated.as_array().unwrap().len(), 0, "the whole batch must roll back");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// A write to many records is checked once, not record by record
 /// (doc "Mass operations in the log"): a constraint is still held.
 #[tokio::test]
 async fn test_a_mass_add_is_held_to_the_schema() {
-    let (app, repo, root) = setup_with_schema("massadd", film_schema()).await;
+    let (app, repo, _root) = setup_with_schema("massadd", film_schema()).await;
     let film = |name: &str| {
         json!([
             {"name": "mf_schema", "value": {"type": "string", "value": "film"}},
@@ -540,7 +525,6 @@ async fn test_a_mass_add_is_held_to_the_schema() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["violations"][0]["kind"], "min_cardinality");
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// A batch is judged by what it leaves (doc "Mass operations in the log"): a
@@ -548,7 +532,7 @@ async fn test_a_mass_add_is_held_to_the_schema() {
 /// maximum, though the addition alone would not be; a second rating is not.
 #[tokio::test]
 async fn test_a_batch_is_held_to_the_schema_as_it_ends() {
-    let (app, repo, root) = setup_with_schema("batchend", film_schema()).await;
+    let (app, repo, _root) = setup_with_schema("batchend", film_schema()).await;
     for name in ["Alien", "Heat"] {
         let fields = json!([
             {"name": "mf_schema", "value": {"type": "string", "value": "film"}},
@@ -602,7 +586,6 @@ async fn test_a_batch_is_held_to_the_schema_as_it_ends() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["results"][0]["updated"], 1);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Completion: a type's required fields written for it ───────────────────────
@@ -881,8 +864,6 @@ async fn test_schema_check_reports_existing_violations() {
         .collect();
     assert!(kinds.contains(&"max_cardinality"), "got {body}");
     assert!(kinds.contains(&"min_cardinality"), "film also misses its name: {body}");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -917,8 +898,6 @@ async fn test_schema_check_limit_caps_violations() {
     assert_eq!(status, StatusCode::OK, "got: {body}");
     assert_eq!(body["violations"].as_array().unwrap().len(), 2, "capped: {body}");
     assert_eq!(body["truncated"], json!(true));
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -959,8 +938,6 @@ async fn test_schema_reload() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "previous schema must remain active");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// A bulk create is one transaction: a schema violation anywhere in the batch
@@ -968,7 +945,7 @@ async fn test_schema_reload() {
 /// metarecord (doc "Metarecord endpoints").
 #[tokio::test]
 async fn test_bulk_create_violation_rolls_the_whole_batch_back() {
-    let (app, repo, root) = setup_with_schema("bulk_violation", film_schema()).await;
+    let (app, repo, _root) = setup_with_schema("bulk_violation", film_schema()).await;
     let good = uuid::Uuid::new_v4().as_simple().to_string();
     let bad = uuid::Uuid::new_v4().as_simple().to_string();
 
@@ -1006,8 +983,6 @@ async fn test_bulk_create_violation_rolls_the_whole_batch_back() {
             request(&app, "GET", &format!("/repos/{repo}/metarecords/{uuid}"), None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "nothing of the batch is written");
     }
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]

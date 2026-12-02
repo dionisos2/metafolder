@@ -81,7 +81,6 @@ metafolder = "/ssd/meta/music/.metafolder"
             LoadEntry::from(RepoLocator::Metafolder(PathBuf::from("/ssd/meta/music/.metafolder"))),
         ]
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// `in-memory = true` loads the repository with its store held in memory
@@ -109,7 +108,6 @@ in-memory = false
             LoadEntry::from(RepoLocator::Root(PathBuf::from("/data/photos"))),
         ]
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -131,7 +129,6 @@ fn test_apply_holds_in_memory_what_the_entry_asks() {
     assert!(held.bytes > 0, "{held:?}");
 
     drop(state);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -139,7 +136,6 @@ fn test_malformed_toml_is_an_error() {
     let dir = temp_dir("cfg_bad_toml");
     let path = write_raw(&dir, "load = [");
     assert!(daemon_config::read_config(&path).is_err());
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -154,7 +150,6 @@ metafolder = "/b"
 "#,
     );
     assert!(daemon_config::read_config(&path).is_err());
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -162,7 +157,6 @@ fn test_entry_with_neither_root_nor_metafolder_is_an_error() {
     let dir = temp_dir("cfg_neither");
     let path = write_config(&dir, "[[load]]\n");
     assert!(daemon_config::read_config(&path).is_err());
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -170,7 +164,6 @@ fn test_unknown_top_level_key_is_an_error() {
     let dir = temp_dir("cfg_unknown");
     let path = write_config(&dir, "lod = []\n");
     assert!(daemon_config::read_config(&path).is_err());
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -194,7 +187,6 @@ fn test_apply_loads_listed_repos() {
     assert_eq!(repos[0].repo_uuid, repo_uuid);
 
     drop(state);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -219,7 +211,6 @@ fn test_apply_warns_on_failure_and_loads_the_rest() {
     assert_eq!(state.list_repos(false).len(), 1, "the valid repo is still loaded");
 
     drop(state);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// `auto-backup-days` sets how often each repository's automatic backup is

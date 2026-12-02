@@ -59,7 +59,6 @@ fn test_init_creates_structure_and_root_metarecord() {
     assert_eq!(ops.iter().filter(|o| o.op_type == "create_metarecord").count(), 1);
 
     drop(opened);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -69,7 +68,6 @@ fn test_init_with_explicit_name_overrides_the_derived_one() {
     let opened = repo::init_repository(&root, None, Some("My Music"), false).unwrap();
     assert_eq!(opened.config.name, "My Music");
     drop(opened);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -80,7 +78,6 @@ fn test_init_fails_when_already_initialised() {
     drop(first);
     let err = repo::init_repository(&root, None, None, false).unwrap_err();
     assert!(err.to_string().contains("already"), "unexpected error: {err}");
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -121,7 +118,6 @@ fn test_load_standard_form_restores_uuid() {
     let loaded = repo::load_repository(RepoLocator::Root(root.to_path_buf())).unwrap();
     assert_eq!(loaded.config.repo_uuid, uuid);
     drop(loaded);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -149,7 +145,6 @@ fn test_load_fails_when_no_repository() {
     let root = temp_dir("noload");
     let err = repo::load_repository(RepoLocator::Root(root.to_path_buf())).unwrap_err();
     assert!(err.to_string().to_lowercase().contains("no repository"), "unexpected error: {err}");
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -171,7 +166,6 @@ fn test_case_sensitivity_probe() {
         assert!(leftovers.is_empty(), "probe file must be cleaned up");
     }
     drop(opened);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -201,7 +195,6 @@ fn test_config_exists_helper() {
     let opened = repo::init_repository(&root, None, None, false).unwrap();
     assert!(RepoConfig::exists(&root.join(".metafolder")));
     drop(opened);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -227,8 +220,6 @@ fn test_unload_refused_while_a_task_is_in_flight() {
     state.repo(uuid).unwrap().tasks.mark_running(flush);
     state.unload_repo(uuid).unwrap();
     assert!(state.repo(uuid).is_err(), "unload succeeds with only a flush active");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -254,8 +245,6 @@ fn test_unload_refused_during_a_coordinated_revert() {
     *state.repo(uuid).unwrap().revert_lock.lock().unwrap() = None;
     state.unload_repo(uuid).unwrap();
     assert!(state.repo(uuid).is_err());
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Storage backend (doc "How the storage backend was built") ─────────────

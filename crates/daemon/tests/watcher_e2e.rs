@@ -205,8 +205,6 @@ async fn test_watcher_tracks_create_rename_delete(regime: Regime) {
     let absent = json!({"type": "is_absent", "field": "mfr_path"});
     let hits = wait_for_match(&app, &repo, absent, 1).await;
     assert_eq!(hits[0], metarecord_uuid, "the entry must be preserved after deletion");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Regression: a repository whose root contains a symlink to a directory the
@@ -337,8 +335,6 @@ async fn test_new_directory_does_not_wedge_the_daemon(regime: Regime) {
     tokio::time::timeout(Duration::from_secs(20), wait_for_match(&app, &repo, later, 1))
         .await
         .expect("the new directory must be watched for its own future events");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Everyday directory operations, against a live watcher. Watching is
@@ -378,8 +374,6 @@ async fn test_renamed_directory_keeps_being_watched(regime: Regime) {
     )
     .await
     .expect("the new file is tracked under the directory's current path");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Renaming a directory re-watches its *whole* subtree, not just the top of it.
@@ -418,8 +412,6 @@ async fn test_renaming_a_directory_keeps_its_whole_subtree_watched(regime: Regim
     )
     .await
     .expect("a file created deep inside the renamed directory must still be seen");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// A file moved between two watched directories keeps its metarecord and lands
@@ -454,8 +446,6 @@ async fn test_file_moved_between_directories_keeps_its_metarecord(regime: Regime
             .await
             .expect("exactly one metarecord for the moved file");
     assert_eq!(hits[0], uuid, "the move must preserve the metarecord, not duplicate it");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// A whole subtree created at once (`mkdir -p a/b` then a file) is ingested:
@@ -482,8 +472,6 @@ async fn test_nested_subtree_created_at_once_is_ingested(regime: Regime) {
     tokio::time::timeout(Duration::from_secs(20), wait_for_match(&app, &repo, later, 1))
         .await
         .expect("the deepest new directory must be watched for its own events");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Removing a directory orphans its whole subtree, and recreating the same path
@@ -515,8 +503,6 @@ async fn test_removed_directory_can_be_recreated_and_tracked_again(regime: Regim
     )
     .await
     .expect("a recreated directory is watched again");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Moving a file into a directory created in the same breath — "make a folder,
@@ -565,8 +551,6 @@ async fn test_move_into_a_brand_new_directory_keeps_the_metarecord(regime: Regim
     )
     .await;
     assert_eq!(orphans.as_array().unwrap().len(), 0, "a move must orphan nothing: {orphans}");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// The same gesture with a whole folder: "make a folder, drag another one into
@@ -611,8 +595,6 @@ async fn test_move_a_directory_into_a_brand_new_directory_keeps_the_subtree(regi
     )
     .await;
     assert_eq!(orphans.as_array().unwrap().len(), 0, "nothing orphaned: {orphans}");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Overwriting a tracked file by moving another one onto it — what `mv`, `cp`,
@@ -684,8 +666,6 @@ async fn test_overwriting_a_tracked_file_keeps_the_watcher_alive(regime: Regime)
     )
     .await
     .expect("the watcher must keep recording after an overwrite");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Swapping two tracked files through a temporary name — three renames in one
@@ -727,8 +707,6 @@ async fn test_swapping_two_tracked_files_keeps_both_metarecords(regime: Regime) 
     )
     .await;
     assert_eq!(orphans.as_array().unwrap().len(), 0, "a swap orphans nothing: {orphans}");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// What the watcher delivers is counted under every ancestor of its path
@@ -864,7 +842,6 @@ async fn test_a_rule_directory_renamed_and_recreated_keeps_the_new_one(regime: R
     )
     .await
     .expect("the re-created directory and its file are tracked");
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 on_every_regime!(

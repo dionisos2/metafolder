@@ -215,8 +215,6 @@ fn test_reconcile_creates_records_for_new_files() {
     // Idempotent: nothing new on the second run.
     let again = run(&repo);
     assert_eq!(again.created, 0);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[cfg(unix)]
@@ -245,8 +243,6 @@ fn test_reconcile_tracks_a_file_whose_name_is_not_utf8() {
 
     // Idempotent: the second run must recognise it rather than create a twin.
     assert_eq!(run(&repo).created, 0);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[cfg(unix)]
@@ -265,8 +261,6 @@ fn test_reconcile_tracks_a_symlink_without_following_it() {
     assert_eq!(field_value(&repo, uuid, "mfr_symlink_target"), Some(Value::String(target.into())));
     // The target is never opened, so no content fingerprint is ever recorded.
     assert_eq!(field_value(&repo, uuid, "mfr_partial_hash"), None);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -278,13 +272,11 @@ fn test_reconcile_respects_eligibility() {
     let result = run(&repo);
     assert_eq!(result.created, 1, "ok.txt only; .git and .metafolder are ignored");
     assert!(resolve(&repo, "/.git").is_none());
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn test_reconcile_skips_internal_even_when_metafolder_is_tracked() {
-    let (repo, root) = setup("metafolder");
+    let (repo, _root) = setup("metafolder");
     // .metafolder is ignored by default; replace the root's mf_ignore with a
     // pattern that matches nothing so it becomes ordinary trackable content
     // again, isolating the internal/ (absolute-path) exclusion under test.
@@ -303,8 +295,6 @@ fn test_reconcile_skips_internal_even_when_metafolder_is_tracked() {
     // always excluded, by absolute path.
     assert!(resolve(&repo, "/.metafolder/internal").is_none());
     assert!(resolve(&repo, "/.metafolder/internal/db.sqlite").is_none());
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// A copy a sync run left unfinished (a crash before its rename) is never
@@ -318,8 +308,6 @@ fn test_reconcile_skips_an_unfinished_sync_copy() {
     let result = run(&repo);
     assert_eq!(result.created, 1, "a.txt only");
     assert!(resolve(&repo, "/a.txt.metafolder-unfinished-sync").is_none());
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Orphans stay stale ────────────────────────────────────────────────────────
@@ -337,8 +325,6 @@ fn test_reconcile_never_clears_paths() {
     assert_eq!(result.moved, 0);
     // The stale TreeRef is left in place — reconcile never writes Nothing.
     assert!(matches!(field_value(&repo, uuid, "mfr_path"), Some(Value::TreeRef { .. })));
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── In-place modification refresh (option) ─────────────────────────────────────
@@ -357,8 +343,6 @@ fn test_full_reconcile_refreshes_in_place_modifications_when_enabled() {
     assert_eq!(result.created, 0);
     assert_eq!(result.moved, 0);
     assert_eq!(field_value(&repo, uuid, "mfr_size"), Some(Value::Int(6)));
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -373,8 +357,6 @@ fn test_full_reconcile_leaves_in_place_modifications_when_disabled() {
     reconcile::reconcile_full(&repo, None, false, false, false).unwrap();
     // Without the refresh option, the stale size is left untouched.
     assert_eq!(field_value(&repo, uuid, "mfr_size"), Some(Value::Int(2)));
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Fingerprint phase ─────────────────────────────────────────────────────────
@@ -398,8 +380,6 @@ fn test_reconcile_moves_record_on_full_hash_match() {
     assert_eq!(result.moved, 1);
     assert!(result.candidates.is_empty());
     assert_eq!(resolve(&repo, "/new/place.bin"), Some(uuid), "entry follows the file");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -426,8 +406,6 @@ fn test_reconcile_partial_match_without_full_hash_is_a_candidate() {
     // The candidate file must not be auto-created as a new entry.
     assert!(resolve(&repo, "/renamed.mp3").is_none());
     assert_eq!(result.created, 0);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -446,8 +424,6 @@ fn test_reconcile_size_only_match_is_a_weak_candidate() {
     assert_eq!(result.candidates[0].metarecord_uuid, uuid);
     assert_eq!(result.candidates[0].matches[0].fingerprint, "size");
     assert!(resolve(&repo, "/moved.txt").is_none(), "candidate file is not auto-created");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── MIME detection (doc "File metadata fields") ─────────────────────────────
@@ -470,8 +446,6 @@ fn test_reconcile_computes_mime_when_enabled() {
     assert_eq!(field_value(&repo, pic, "mfr_mime"), Some(Value::String("image/png".into())));
     let notes = resolve(&repo, "/notes.txt").unwrap();
     assert_eq!(field_value(&repo, notes, "mfr_mime"), None, "undetectable → mfr_mime absent");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -481,7 +455,6 @@ fn test_reconcile_skips_mime_when_disabled() {
     reconcile::reconcile_full(&repo, None, false, false, false).unwrap();
     let pic = resolve(&repo, "/pic.png").unwrap();
     assert_eq!(field_value(&repo, pic, "mfr_mime"), None);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -498,7 +471,6 @@ fn test_reconcile_mime_is_idempotent() {
 
     let pic = resolve(&repo, "/pic.png").unwrap();
     assert_eq!(field_value(&repo, pic, "mfr_mime"), Some(Value::String("image/png".into())));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -525,8 +497,6 @@ fn test_reconcile_folds_mime_into_creation() {
         ["create_metarecord"],
         "mfr_mime must be set at creation, not as a separate write"
     );
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// A file is opened for its MIME type once: one whose content `infer`
@@ -599,8 +569,6 @@ fn test_similarity_phase_proposes_renamed_modified_file() {
     assert_eq!(v1.created, 1);
     // The orphan keeps its stale path.
     assert!(field_value(&repo, uuid, "mfr_path").is_some());
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -625,8 +593,6 @@ fn test_similarity_candidate_carries_a_score() {
     // The candidate file is not auto-created.
     assert!(resolve(&repo, "/music/old_song_v2.mp3").is_none());
     assert_eq!(result.created, 0);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -647,8 +613,6 @@ fn test_reconcile_mismatched_partial_creates_new_metarecord() {
     assert!(result.candidates.is_empty());
     assert_eq!(result.created, 1);
     assert!(resolve(&repo, "/b.bin").is_some());
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -679,8 +643,6 @@ fn cancelled_reconcile_bails_and_rolls_back() {
     let result = run(&repo);
     assert_eq!(result.created, 3); // a.txt, sub/, sub/b.txt
     assert!(resolve(&repo, "/a.txt").is_some());
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// The tagged audio fixture (FLAC with Vorbis comments), copied into the repo.
@@ -721,8 +683,6 @@ fn metadata_phase_extracts_embedded_fields() {
     assert!(matches!(field_value(&repo, uuid, "mfr_meta_duration"), Some(Value::Int(_))));
     // The analysed marker is set.
     assert_eq!(field_value(&repo, uuid, "mfr_meta_extracted"), Some(Value::Bool(true)));
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -745,8 +705,6 @@ fn metadata_extraction_is_idempotent() {
         metafolder_daemon::store::Rows::version(&*conn, uuid).unwrap()
     };
     assert_eq!(version_after_first, version_after_second);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -759,8 +717,6 @@ fn metadata_off_extracts_nothing() {
     let uuid = resolve(&repo, "/song.flac").unwrap();
     assert_eq!(field_value(&repo, uuid, "mfr_meta_artist"), None);
     assert_eq!(field_value(&repo, uuid, "mfr_meta_extracted"), None);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

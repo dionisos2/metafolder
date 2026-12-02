@@ -85,7 +85,7 @@ async fn get_log(app: &Router, repo: &str, params: &str) -> Value {
 
 #[tokio::test]
 async fn test_log_and_filters() {
-    let (app, repo, root) = setup("read").await;
+    let (app, repo, _root) = setup("read").await;
     let entry =
         create(&app, &repo, json!([{"name": "a", "value": {"type": "int", "value": 1}}])).await;
     let uuid = entry["uuid"].as_str().unwrap();
@@ -126,8 +126,6 @@ async fn test_log_and_filters() {
     assert_eq!(last["before"][0]["value_int"], 1);
     // The log keeps no state a write left, and says none.
     assert!(last.get("after").is_none(), "{last}");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// The log response carries the repository-wide totals, so a client showing a
@@ -136,7 +134,7 @@ async fn test_log_and_filters() {
 /// log, not the returned window, and are unaffected by `limit`.
 #[tokio::test]
 async fn test_log_reports_repository_wide_totals() {
-    let (app, repo, root) = setup("totals").await;
+    let (app, repo, _root) = setup("totals").await;
     let entry =
         create(&app, &repo, json!([{"name": "a", "value": {"type": "int", "value": 1}}])).await;
     let uuid = entry["uuid"].as_str().unwrap();
@@ -156,13 +154,11 @@ async fn test_log_reports_repository_wide_totals() {
     assert_eq!(limited["operations"].as_array().unwrap().len(), 2);
     assert_eq!(limited["total_entries"], operations);
     assert_eq!(limited["total_log_contexts"], revisions);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_log_context_detail() {
-    let (app, repo, root) = setup("rev").await;
+    let (app, repo, _root) = setup("rev").await;
     let entry =
         create(&app, &repo, json!([{"name": "x", "value": {"type": "int", "value": 1}}])).await;
     let _ = entry;
@@ -180,8 +176,6 @@ async fn test_log_context_detail() {
     let (status, _) =
         request(&app, "GET", &format!("/repos/{repo}/log/contexts/99999"), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // A write can hold every operation of a reconcile — hundreds of thousands,
@@ -243,7 +237,7 @@ async fn test_revision_detail_pages_its_operations() {
 
 #[tokio::test]
 async fn test_set_record_is_one_op_and_reverts_exactly() {
-    let (app, repo, root) = setup("setrecord").await;
+    let (app, repo, _root) = setup("setrecord").await;
     let entry = create(
         &app,
         &repo,
@@ -300,15 +294,13 @@ async fn test_set_record_is_one_op_and_reverts_exactly() {
         .map(|f| f["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, vec!["a", "b"]);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── Pruning ───────────────────────────────────────────────────────────────────
 
 #[tokio::test]
 async fn test_prune_before_drops_the_older_operations() {
-    let (app, repo, root) = setup("prune").await;
+    let (app, repo, _root) = setup("prune").await;
     let entry =
         create(&app, &repo, json!([{"name": "p", "value": {"type": "int", "value": 1}}])).await;
     let uuid = entry["uuid"].as_str().unwrap().to_string();
@@ -333,13 +325,11 @@ async fn test_prune_before_drops_the_older_operations() {
     let ops = log["operations"].as_array().unwrap();
     assert_eq!(ops.len(), 2);
     assert_eq!(ops[0]["id"].as_i64().unwrap(), target, "the target is kept");
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn test_prune_to_an_unknown_target_is_refused() {
-    let (app, repo, root) = setup("prune_unknown").await;
+    let (app, repo, _root) = setup("prune_unknown").await;
     let (status, _) = request(
         &app,
         "POST",
@@ -348,8 +338,6 @@ async fn test_prune_to_an_unknown_target_is_refused() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // ── GET /log/since (cache change feed) ─────────────────────────────────────

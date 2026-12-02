@@ -104,8 +104,6 @@ async fn test_full_reconcile_endpoint() {
     assert_eq!(result["created"], 2, "one.txt + two.txt (.metafolder ignored via mf_ignore)");
     assert_eq!(result["moved"], 0);
     assert_eq!(result["candidates"], json!([]));
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Polls a task until it is terminal, or panics after a generous timeout.
@@ -195,8 +193,6 @@ async fn test_single_metarecord_reconcile_endpoint() {
     let task = poll_task(&app, &repo, body["task_id"].as_str().unwrap()).await;
     assert_eq!(task["status"], "failed");
     assert!(task["error"].as_str().unwrap().contains("mfr_path"), "error: {}", task["error"]);
-
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// `POST …/metarecords/:uuid/refresh` re-reads a record's file *now*, with the

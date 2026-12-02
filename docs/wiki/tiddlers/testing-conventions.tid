@@ -66,7 +66,10 @@ A test that needs a directory takes it from a guard, `TempDir::new("prefix")` (o
 `TempFile`), from its crate's `tests/common/mod.rs`. Every one of them lives under a
 single parent, `$TMPDIR/metafolder-tests/`, and removes itself when dropped —
 ''including when the test panics'', which is exactly the case an explicit
-`remove_dir_all` at the end of a test skips (`crates/daemon/tests/temp_guard.rs`).
+`remove_dir_all` at the end of a test skips (`crates/daemon/tests/temp_guard.rs`). Nor does
+a test remove its directory by hand at its end: on Windows a file still open — the
+store of a repository the test's daemon holds — cannot be deleted, and the removal
+fails the test, where the guard's best-effort one does not.
 
 The guard must stay bound for as long as the directory is used:
 
