@@ -85,19 +85,20 @@ async fn an_operation_is_activity_unless_it_says_it_is_not() {
     assert_eq!(status, StatusCode::OK, "init failed: {body}");
     let repo = body["repo_uuid"].as_str().unwrap().to_string();
     let repo_state = state.repo(uuid::Uuid::parse_str(&repo).unwrap()).unwrap();
-    let hour = std::time::Duration::from_secs(3600);
-    let long_ago = std::time::Instant::now() - hour;
+    // A minute back: a Windows clock counts from boot, which may be under an hour.
+    let a_while = std::time::Duration::from_secs(60);
+    let long_ago = std::time::Instant::now() - a_while;
 
     repo_state.activity.note_at(long_ago);
     get_wear(&app, &repo, Some("off")).await;
-    assert!(repo_state.activity.idle_for() >= hour, "said it was not activity");
+    assert!(repo_state.activity.idle_for() >= a_while, "said it was not activity");
 
     get_wear(&app, &repo, None).await;
-    assert!(repo_state.activity.idle_for() < hour, "an operation counts by default");
+    assert!(repo_state.activity.idle_for() < a_while, "an operation counts by default");
 
     // Another repository's route, or none, touches nothing.
     repo_state.activity.note_at(long_ago);
     let (status, _) = request(&app, "GET", "/repos", None).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(repo_state.activity.idle_for() >= hour);
+    assert!(repo_state.activity.idle_for() >= a_while);
 }

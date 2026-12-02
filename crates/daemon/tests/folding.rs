@@ -65,10 +65,11 @@ fn a_step_folds_one_list_once_the_repository_has_been_idle() {
 #[test]
 fn an_operation_in_flight_is_activity_and_the_quiet_starts_when_it_ends() {
     let (repo, _root) = setup();
-    let hour = Duration::from_secs(3600);
-    let long_ago = std::time::Instant::now() - hour;
+    // A minute back: a Windows clock counts from boot, which may be under an hour.
+    let a_while = Duration::from_secs(60);
+    let long_ago = std::time::Instant::now() - a_while;
     repo.activity.note_at(long_ago);
-    assert!(repo.activity.idle_for() >= hour);
+    assert!(repo.activity.idle_for() >= a_while);
     // What the setup wrote is folded, the history of its records indexed.
     while folding::step(&repo, Duration::from_secs(30)).unwrap() == Some(true) {}
     assert_eq!(folding::step(&repo, Duration::from_secs(30)).unwrap(), Some(false));
