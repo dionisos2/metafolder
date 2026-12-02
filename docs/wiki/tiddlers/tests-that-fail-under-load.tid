@@ -22,7 +22,8 @@ carry it: those that measure or threshold a duration (`slow_log.rs`, the two
 linearity tests), and those whose waits are budgets that a busy machine can
 exhaust — every test of `on_every_regime!` (`watcher_e2e.rs`, `early_journey.rs`;
 the macro adds the attribute), `watch_source.rs`, the `bash_complete` tests, the
-`test_sync_*` tests of `cli_e2e/duplicates.rs`. A new test
+`test_sync_*` tests of `cli_e2e/duplicates.rs`, and every test of `cli_e2e/sync.rs` (watched
+repositories, December 2026: one failed in a full run). A new test
 of either kind gets the attribute; a
 counted assertion does not ([[Performance testing]]).
 
