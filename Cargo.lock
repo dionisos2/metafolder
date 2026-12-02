@@ -2372,6 +2372,7 @@ dependencies = [
 name = "metafolder-core"
 version = "0.3.0"
 dependencies = [
+ "getrandom 0.4.3",
  "git2",
  "heed",
  "serde",

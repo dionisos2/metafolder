@@ -4,12 +4,13 @@
 //! from the user's own browser. To keep web content out, every request must
 //! carry a per-service secret token that only a process able to read a
 //! user-only token file can supply. The token lives in a per-user runtime
-//! directory (`$XDG_RUNTIME_DIR/metafolder/` or a hardened
-//! `/tmp/metafolder-<uid>/`), one file per service (`daemon.token`,
-//! `gui.token`), mode `0600`, inside a `0700` directory.
+//! directory (`$XDG_RUNTIME_DIR/metafolder/`, a hardened
+//! `/tmp/metafolder-<uid>/`, or on Windows `%LOCALAPPDATA%\metafolder\runtime\`),
+//! one file per service (`daemon.token`, `gui.token`), mode `0600`, inside a
+//! `0700` directory.
 //!
-//! This module is std-only (no external crate): randomness comes from
-//! `/dev/urandom`, in the spirit of the project's dependency-free helpers.
+//! Randomness comes from `/dev/urandom` on Unix, from the system's generator
+//! through `getrandom` elsewhere.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -20,9 +21,16 @@ pub const BEARER_PREFIX: &str = "Bearer ";
 /// The per-user runtime directory holding the session tokens (not created).
 ///
 /// `$XDG_RUNTIME_DIR/metafolder` when `XDG_RUNTIME_DIR` is absolute, otherwise
-/// `/tmp/metafolder-<uid>` (Unix). `Err` when neither is resolvable.
+/// `/tmp/metafolder-<uid>` (Unix) or `%LOCALAPPDATA%\metafolder\runtime`
+/// (Windows). `Err` when none is resolvable.
 pub fn runtime_dir() -> Result<PathBuf, String> {
-    runtime_base(std::env::var_os("XDG_RUNTIME_DIR").as_deref(), current_uid()).ok_or_else(|| {
+    let local_app_data = if cfg!(windows) { std::env::var_os("LOCALAPPDATA") } else { None };
+    runtime_base(
+        std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
+        current_uid(),
+        local_app_data.as_deref(),
+    )
+    .ok_or_else(|| {
         "cannot locate a runtime directory for the session token \
          (set XDG_RUNTIME_DIR)"
             .to_string()
@@ -31,12 +39,21 @@ pub fn runtime_dir() -> Result<PathBuf, String> {
 
 /// Pure resolution of the runtime base directory, parameterised for tests.
 /// An absolute `$XDG_RUNTIME_DIR` wins (relative values are ignored, per XDG);
-/// otherwise the per-uid `/tmp` fallback is used.
-fn runtime_base(xdg: Option<&OsStr>, uid: Option<u32>) -> Option<PathBuf> {
+/// otherwise the per-uid `/tmp` fallback is used, and with no uid (Windows)
+/// an absolute `%LOCALAPPDATA%`, which only its user can read.
+fn runtime_base(
+    xdg: Option<&OsStr>,
+    uid: Option<u32>,
+    local_app_data: Option<&OsStr>,
+) -> Option<PathBuf> {
     if let Some(dir) = xdg.map(PathBuf::from).filter(|p| p.is_absolute()) {
         return Some(dir.join("metafolder"));
     }
-    uid.map(|uid| PathBuf::from(format!("/tmp/metafolder-{uid}")))
+    if let Some(uid) = uid {
+        return Some(PathBuf::from(format!("/tmp/metafolder-{uid}")));
+    }
+    let local = local_app_data.map(PathBuf::from).filter(|p| p.is_absolute())?;
+    Some(local.join("metafolder").join("runtime"))
 }
 
 /// The current user's (effective) uid, without a `libc` dependency. Used to
@@ -107,7 +124,7 @@ fn read_token_in(dir: &Path, service: &str) -> Result<String, String> {
     Ok(token.to_string())
 }
 
-/// A fresh token: 32 bytes of `/dev/urandom`, hex-encoded (64 ASCII chars).
+/// A fresh token: 32 random bytes, hex-encoded (64 ASCII chars).
 pub fn generate_token() -> Result<String, String> {
     let mut bytes = [0u8; 32];
     read_random(&mut bytes)?;
@@ -216,10 +233,7 @@ fn write_token_file(path: &Path, token: &str) -> Result<(), String> {
 
 #[cfg(not(unix))]
 fn read_random(buf: &mut [u8]) -> Result<(), String> {
-    use std::io::Read;
-    let mut file = std::fs::File::open("/dev/urandom")
-        .map_err(|_| "secure randomness is unavailable on this platform".to_string())?;
-    file.read_exact(buf).map_err(|e| format!("cannot read randomness: {e}"))
+    getrandom::fill(buf).map_err(|e| format!("cannot read randomness: {e}"))
 }
 
 #[cfg(not(unix))]
@@ -244,27 +258,47 @@ mod tests {
         p
     }
 
+    /// An absolute path on this platform (`C:` in front on Windows).
+    fn abs(path: &str) -> PathBuf {
+        if cfg!(windows) {
+            PathBuf::from(format!("C:{path}"))
+        } else {
+            PathBuf::from(path)
+        }
+    }
+
     #[test]
     fn runtime_base_prefers_absolute_xdg() {
-        let base = runtime_base(Some(OsStr::new("/run/user/1000")), Some(1000));
-        assert_eq!(base, Some(PathBuf::from("/run/user/1000/metafolder")));
+        let xdg = abs("/run/user/1000");
+        let base = runtime_base(Some(xdg.as_os_str()), Some(1000), Some(abs("/local").as_os_str()));
+        assert_eq!(base, Some(xdg.join("metafolder")));
     }
 
     #[test]
     fn runtime_base_ignores_relative_xdg_and_uses_tmp_uid() {
-        let base = runtime_base(Some(OsStr::new("rel/dir")), Some(1000));
+        let base = runtime_base(Some(OsStr::new("rel/dir")), Some(1000), None);
         assert_eq!(base, Some(PathBuf::from("/tmp/metafolder-1000")));
     }
 
     #[test]
     fn runtime_base_falls_back_to_tmp_when_no_xdg() {
-        let base = runtime_base(None, Some(42));
+        let base = runtime_base(None, Some(42), None);
         assert_eq!(base, Some(PathBuf::from("/tmp/metafolder-42")));
     }
 
     #[test]
+    fn runtime_base_without_uid_is_the_user_s_local_app_data() {
+        // Windows: no uid, and %LOCALAPPDATA% is readable by its user only.
+        let local = abs("/Users/u/AppData/Local");
+        let base = runtime_base(None, None, Some(local.as_os_str()));
+        assert_eq!(base, Some(local.join("metafolder").join("runtime")));
+        let relative = runtime_base(None, None, Some(OsStr::new("rel")));
+        assert_eq!(relative, None, "a relative %LOCALAPPDATA% is not trusted");
+    }
+
+    #[test]
     fn runtime_base_none_without_xdg_or_uid() {
-        assert_eq!(runtime_base(None, None), None);
+        assert_eq!(runtime_base(None, None, None), None);
     }
 
     #[cfg(unix)]

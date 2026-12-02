@@ -22,6 +22,10 @@ git2 = { version = "0.21", default-features = false, optional = true }
 toml_edit = { version = "0.25", optional = true }
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
+[target.'cfg(not(unix))'.dependencies]
+# The session token's randomness off Unix (no /dev/urandom); already built for uuid.
+getrandom = "0.4"
+
 [features]
 # The git-backed modules: `config_sync` and `repo_config` (doc "Repository
 # configuration"), and `repo_init`, which installs the latter.

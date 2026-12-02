@@ -22,14 +22,15 @@ pass. With neither `$HOME` nor `XDG_RUNTIME_DIR`, the server asks for
 The token is never kept under `~/.config/metafolder/`: that is a git repository
 ([[The configuration repository]]), and a session secret must not be committed.
 
-Outside Unix there is no uid and no `0600`/`0700` model: the tokens work only with
-`XDG_RUNTIME_DIR` set, and without hardening. (An earlier design put them in
-`%LOCALAPPDATA%\metafolder\`; that is not implemented.)
+Outside Unix there is no uid and no `0600`/`0700` model: without `XDG_RUNTIME_DIR`
+the tokens go to `%LOCALAPPDATA%\metafolder\runtime\`, a directory Windows makes
+readable by its user (and administrators) only; nothing more is hardened.
 
 !! What
 
-32 bytes from `/dev/urandom`, hex-encoded: 64 lowercase characters, no external
-crate. At startup a server reuses its token file if present, or writes a new one
+32 random bytes, hex-encoded: 64 lowercase characters. On Unix they come from
+`/dev/urandom`; elsewhere from the system's generator, through the `getrandom`
+crate (already built for `uuid`). At startup a server reuses its token file if present, or writes a new one
 `0600`. So the token is ''stable across restarts'' within a session, and a
 long-running client (the GUI backend) can keep it. Token files are not deleted on
 shutdown: the runtime directory is cleared at logout, and a stale token in a
