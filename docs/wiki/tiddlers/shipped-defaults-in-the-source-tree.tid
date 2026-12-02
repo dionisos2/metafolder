@@ -43,7 +43,8 @@ the configuration, as the panel types and the scripts are ([[User commands]]).
 !! The code
 
 `core` resolves the configuration paths (`~/.config/metafolder/<program>/` from
-`$XDG_CONFIG_HOME` or `$HOME`, standard library only, no `dirs` crate) and offers
+`$XDG_CONFIG_HOME` or `$HOME`, on Windows `%APPDATA%` when `XDG_CONFIG_HOME` is not
+set; standard library only, no `dirs` crate) and offers
 the reading helpers with the diagnostics above (`core::config`). The git machinery
 is in `core` too, but apart: only the sync command (`core::config_sync`, behind
 the `sync-config` feature) links `git2`; reading the configuration never touches

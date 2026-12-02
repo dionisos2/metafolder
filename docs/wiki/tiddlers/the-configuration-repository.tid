@@ -3,7 +3,8 @@ tags: Configuration
 kind: reference
 summary: What lives where under ~/.config/metafolder/ — one directory per program, plus scripts and docs.
 
-`~/.config/metafolder/` (or `$XDG_CONFIG_HOME/metafolder/`) is a git repository,
+`~/.config/metafolder/` (or `$XDG_CONFIG_HOME/metafolder/`; on Windows
+`%APPDATA%\metafolder\`, unless `XDG_CONFIG_HOME` is set) is a git repository,
 with one directory per program and two shared ones:
 
 ```

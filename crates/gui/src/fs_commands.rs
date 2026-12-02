@@ -61,10 +61,18 @@ pub fn fs_read_dir(path: TreePath) -> Result<Vec<DirEntry>, String> {
 }
 
 /// The user's home directory, used as the default starting point for the
-/// folder picker. Falls back to the filesystem root when `$HOME` is unset.
+/// folder picker. Falls back to the filesystem root when `$HOME` is unset —
+/// on Windows, which seldom sets it, to `%USERPROFILE%` first.
 #[tauri::command]
 pub fn fs_home_dir() -> TreePath {
-    home_dir_from(std::env::var_os("HOME").as_deref())
+    let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).or_else(|| {
+        if cfg!(windows) {
+            std::env::var_os("USERPROFILE")
+        } else {
+            None
+        }
+    });
+    home_dir_from(home.as_deref())
 }
 
 fn home_dir_from(home: Option<&OsStr>) -> TreePath {

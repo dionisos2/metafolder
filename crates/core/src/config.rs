@@ -1,7 +1,8 @@
 //! User configuration paths (doc "Shipped defaults in the source tree").
 //!
 //! The user configuration lives in a single git repository at
-//! `$XDG_CONFIG_HOME/metafolder/` (or `$HOME/.config/metafolder/`), one
+//! `$XDG_CONFIG_HOME/metafolder/` (or `$HOME/.config/metafolder/`, on Windows
+//! `%APPDATA%\metafolder\`), one
 //! subdirectory per crate. Resolution is std-only (no `dirs` crate), in the
 //! spirit of the project's dependency-free date handling. Reading is strict:
 //! a missing configuration file is an error, never a fall back to a shipped
@@ -14,20 +15,29 @@ use std::path::{Path, PathBuf};
 ///
 /// `$XDG_CONFIG_HOME/metafolder` when `XDG_CONFIG_HOME` holds an absolute
 /// path (per the XDG Base Directory spec, relative values are ignored),
-/// otherwise `$HOME/.config/metafolder`. `None` when neither is usable.
+/// otherwise on Windows `%APPDATA%\metafolder`, where a user's programs keep
+/// their settings, and elsewhere `$HOME/.config/metafolder`. `None` when none
+/// is usable.
 pub fn config_root() -> Option<PathBuf> {
+    let app_data = if cfg!(windows) { std::env::var_os("APPDATA") } else { None };
     config_root_from(
         std::env::var_os("XDG_CONFIG_HOME").as_deref(),
         std::env::var_os("HOME").as_deref(),
+        app_data.as_deref(),
     )
 }
 
 /// Pure core of [`config_root`], parameterised over the environment for tests.
-fn config_root_from(xdg: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {
-    let base = xdg
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| home.map(|h| PathBuf::from(h).join(".config")))?;
+fn config_root_from(
+    xdg: Option<&OsStr>,
+    home: Option<&OsStr>,
+    app_data: Option<&OsStr>,
+) -> Option<PathBuf> {
+    let absolute = |dir: Option<&OsStr>| dir.map(PathBuf::from).filter(|p| p.is_absolute());
+    let base = absolute(xdg).or_else(|| match app_data {
+        Some(_) => absolute(app_data),
+        None => home.map(|h| PathBuf::from(h).join(".config")),
+    })?;
     Some(base.join("metafolder"))
 }
 
@@ -70,31 +80,46 @@ mod tests {
     fn absolute_xdg_config_home_wins() {
         // Absolute on this platform (`C:` in front on Windows).
         let xdg = PathBuf::from(if cfg!(windows) { "C:/x/cfg" } else { "/x/cfg" });
-        let root = config_root_from(Some(xdg.as_os_str()), Some(OsStr::new("/home/u")));
+        let root = config_root_from(Some(xdg.as_os_str()), Some(OsStr::new("/home/u")), None);
         assert_eq!(root, Some(xdg.join("metafolder")));
     }
 
     #[test]
     fn empty_xdg_falls_back_to_home_dot_config() {
-        let root = config_root_from(Some(OsStr::new("")), Some(OsStr::new("/home/u")));
+        let root = config_root_from(Some(OsStr::new("")), Some(OsStr::new("/home/u")), None);
         assert_eq!(root, Some(PathBuf::from("/home/u/.config/metafolder")));
     }
 
     #[test]
     fn relative_xdg_is_ignored() {
-        let root = config_root_from(Some(OsStr::new("rel/cfg")), Some(OsStr::new("/home/u")));
+        let root = config_root_from(Some(OsStr::new("rel/cfg")), Some(OsStr::new("/home/u")), None);
         assert_eq!(root, Some(PathBuf::from("/home/u/.config/metafolder")));
     }
 
     #[test]
     fn missing_xdg_uses_home() {
-        let root = config_root_from(None, Some(OsStr::new("/home/u")));
+        let root = config_root_from(None, Some(OsStr::new("/home/u")), None);
         assert_eq!(root, Some(PathBuf::from("/home/u/.config/metafolder")));
+    }
+
+    /// Windows: `%APPDATA%`, where a user's programs keep their settings,
+    /// unless `XDG_CONFIG_HOME` says otherwise.
+    #[test]
+    fn app_data_is_the_root_without_xdg() {
+        let app_data =
+            PathBuf::from(if cfg!(windows) { "C:/Users/u/AppData/Roaming" } else { "/ad" });
+        let root = config_root_from(None, Some(OsStr::new("/home/u")), Some(app_data.as_os_str()));
+        assert_eq!(root, Some(app_data.join("metafolder")));
+        let xdg = PathBuf::from(if cfg!(windows) { "C:/x/cfg" } else { "/x/cfg" });
+        let root = config_root_from(Some(xdg.as_os_str()), None, Some(app_data.as_os_str()));
+        assert_eq!(root, Some(xdg.join("metafolder")));
+        let relative = config_root_from(None, None, Some(OsStr::new("rel")));
+        assert_eq!(relative, None);
     }
 
     #[test]
     fn no_xdg_and_no_home_is_none() {
-        assert_eq!(config_root_from(None, None), None);
+        assert_eq!(config_root_from(None, None, None), None);
     }
 
     #[test]
