@@ -404,7 +404,7 @@ fn test_trash_restore_relinks_a_directory_subtree() {
     let out = mf(&["-u", &repo, "path", &b_uuid]);
     assert_ok(&out);
     assert!(
-        out.stdout.contains("folder/nested/b.txt"),
+        out.stdout.replace('\\', "/").contains("folder/nested/b.txt"),
         "the subtree metarecord must be re-linked, got: {}",
         out.stdout,
     );
@@ -671,7 +671,10 @@ fn test_trash_and_restore_a_directory_round_trips_the_whole_subtree() {
     for uuid in [&d, &one, &two] {
         assert_ok(&mf(&["-u", &repo, "metarecord", "-i", uuid, "get"]));
     }
-    assert!(mf(&["-u", &repo, "path", &one]).stdout.contains("D/one.txt"), "back in place");
+    assert!(
+        mf(&["-u", &repo, "path", &one]).stdout.replace('\\', "/").contains("D/one.txt"),
+        "back in place"
+    );
 }
 
 // Reverting a trashing brings the *bytes* back too, not just the metarecord.
@@ -747,10 +750,17 @@ fn test_trash_restore_relinks_ancestors_of_a_nested_file() {
         .id;
     assert_ok(&mf(&["-u", &repo, "trash", "restore", &file_entry]));
     assert_eq!(std::fs::read(dir.join("B.txt")).unwrap(), b"b");
-    assert!(mf(&["-u", &repo, "path", &b_uuid]).stdout.contains("A/B.txt"), "B re-linked");
+    assert!(
+        mf(&["-u", &repo, "path", &b_uuid]).stdout.replace('\\', "/").contains("A/B.txt"),
+        "B re-linked"
+    );
     let a_path = mf(&["-u", &repo, "path", &a_uuid]);
     assert_ok(&a_path);
-    assert!(a_path.stdout.trim().ends_with("/A"), "ancestor A re-linked, got: {}", a_path.stdout);
+    assert!(
+        a_path.stdout.replace('\\', "/").trim().ends_with("/A"),
+        "ancestor A re-linked, got: {}",
+        a_path.stdout
+    );
 }
 
 // Restoring a directory whose target already exists merges the blob's contents
@@ -816,7 +826,7 @@ fn test_trash_restore_relinks_the_metarecord() {
     // mfr_path is authoritatively back: `mf path` resolves the original location.
     let out = mf(&["-u", &repo, "path", &uuid]);
     assert_ok(&out);
-    assert!(out.stdout.contains("sub/file.txt"), "path output: {}", out.stdout);
+    assert!(out.stdout.replace('\\', "/").contains("sub/file.txt"), "path output: {}", out.stdout);
 }
 
 // Regression: restoring a *top-level* file (directly in the repo root) must
@@ -998,11 +1008,15 @@ fn test_undo_restores_a_trashed_directory_subtree() {
     // metarecords — the descendant is not left orphaned/duplicated.
     let a_back = mf(&["-u", &repo, "path", &a_uuid]);
     assert_ok(&a_back);
-    assert!(a_back.stdout.trim().ends_with("/A"), "A restored: {}", a_back.stdout);
+    assert!(
+        a_back.stdout.replace('\\', "/").trim().ends_with("/A"),
+        "A restored: {}",
+        a_back.stdout
+    );
     let b_back = mf(&["-u", &repo, "path", &b_uuid]);
     assert_ok(&b_back);
     assert!(
-        b_back.stdout.contains("A/B.txt"),
+        b_back.stdout.replace('\\', "/").contains("A/B.txt"),
         "the descendant metarecord is restored: {}",
         b_back.stdout
     );

@@ -536,7 +536,11 @@ fn test_orphan_relink_re_homes_an_orphan() {
     assert_eq!(out.stdout.trim(), "relinked: 1  conflicts: 0  skipped: 0", "{}", out.stdout);
     let out = mf(&["-u", &repo, "path", &original]);
     assert_ok(&out);
-    assert!(out.stdout.trim().ends_with("/renamed.mp3"), "stdout: {}", out.stdout);
+    assert!(
+        out.stdout.replace('\\', "/").trim().ends_with("/renamed.mp3"),
+        "stdout: {}",
+        out.stdout
+    );
     let out = mf(&["-u", &repo, "metarecord", "-i", &original, "field", "get", "rating"]);
     assert_eq!(out.stdout.trim(), "5", "the metadata came back with it");
 

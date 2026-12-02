@@ -102,6 +102,8 @@ fn test_init_with_external_metafolder() {
     // Loading by metafolder path re-reads root from config.json.
     let loaded = repo::load_repository(RepoLocator::Metafolder(meta.clone())).unwrap();
     assert_eq!(loaded.config.root, metafolder_core::fsentry::canonical(&root).unwrap());
+    // Closed first: Windows removes no file still open.
+    drop(loaded);
 
     std::fs::remove_dir_all(root).unwrap();
     std::fs::remove_dir_all(meta.parent().unwrap()).unwrap();
