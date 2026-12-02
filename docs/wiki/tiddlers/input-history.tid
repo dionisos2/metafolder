@@ -89,13 +89,15 @@ only; it is not carried into a repository's history when one is opened.
 !! Where it is kept
 
 In the repository: one plain-text file per zone,
-`.metafolder/gui/history/<zone>` — one entry per line, the newest
-last. A panel's list of fields is a file of the same kind, `<panel>:fields` (`help:fields`), with one field's name per line, a name repeated when the field was
+`.metafolder/gui/history/<zone>` — the zone's `:` written `.` in the name, which
+Windows allows (`shell:command` is `shell.command`) —, one entry per line, the newest
+last. A file of the former name, with the `:` (before December 2026), is renamed the
+first time its zone is read; where both exist, the new one is the zone's. A panel's list of fields is a file of the same kind, `<panel>:fields` (`help:fields`), with one field's name per line, a name repeated when the field was
 submitted twice in a row. The metarecord list's searches are `metarecord-list:searches`, one
 search per line as a JSON object (`{"finder": …, "simplified": …, "normal": …}`); a
 line that is not one is passed over. The list's former `metarecord-list:fields` is no
 longer read: a list of field names cannot be turned into searches, since it does not
-say what the other zones held. The file is replaced whole at each addition (written aside, then renamed), so
+say what the other zones held. The file is replaced whole at each addition (written aside as `.<file>.tmp`, then renamed), so
 an interrupted write leaves the previous history intact.
 
 These files are ordinary content of `.metafolder/`, unlike `internal/`: they can be

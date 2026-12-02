@@ -906,7 +906,7 @@ scenario_sync() {
     run sync:plan "$intents"
     status_is "sync plan: one file to create in B" info "Plan: 4 operation(s)"
     assert "sync plan: the intents file joins its history" \
-        until_ok 10 grep -qxF "$intents" "$REPO_DIR/.metafolder/gui/history/sync:intents"
+        until_ok 10 grep -qxF "$intents" "$REPO_DIR/.metafolder/gui/history/sync.intents"
 
     answering no sync:run
     assert_eq "sync run: asks first" "Run the sync plan for sync-a ⇄ sync-b?" "$LAST_QUESTIONS"
@@ -1533,7 +1533,7 @@ named() { [ "$(ws_name)" = "$1" ]; }
 scenario_history() {
     needs_keyboard history || return 0
     new_repo history
-    local file="$REPO_DIR/.metafolder/gui/history/shell:command"
+    local file="$REPO_DIR/.metafolder/gui/history/shell.command"
 
     command_line
     typed "workspace:rename Typed name"
@@ -1556,7 +1556,7 @@ scenario_history() {
 
     # A panel's zone, by its name from the command line, then by its keys.
     needs_clicks history-zone || return 0
-    printf 'older finder query\nold finder query\n' >"$REPO_DIR/.metafolder/gui/history/metarecord-list:finder"
+    printf 'older finder query\nold finder query\n' >"$REPO_DIR/.metafolder/gui/history/metarecord-list.finder"
     show_panel left metarecord-list view:refresh metarecord-list
     run history:search finder
     assert "history: history:search finder opens its search" \
@@ -1573,7 +1573,7 @@ scenario_history() {
 
     # Outside any field, the keys walk the list's searches, none taking the
     # focus: a step puts every zone back at once (doc "Input history").
-    local searches="$REPO_DIR/.metafolder/gui/history/metarecord-list:searches"
+    local searches="$REPO_DIR/.metafolder/gui/history/metarecord-list.searches"
     printf '%s\n' '{"finder":"older finder query","simplified":"","normal":"mfr_type = \"dir\""}' >"$searches"
     keys Escape
     keys ctrl+p
@@ -1598,7 +1598,7 @@ scenario_history() {
     typed 'mfr_type = "file"'
     keys Return
     assert "history: applying the normal query records it" \
-        until_ok 10 grep -qx 'mfr_type = "file"' "$REPO_DIR/.metafolder/gui/history/metarecord-list:normal"
+        until_ok 10 grep -qx 'mfr_type = "file"' "$REPO_DIR/.metafolder/gui/history/metarecord-list.normal"
     run metarecord-list:focus normal clear
     keys ctrl+p
     assert "history: ctrl+p in the normal query recalls it" \
@@ -1609,14 +1609,14 @@ scenario_history() {
     typed 'label,  mfr_type'
     keys Return
     assert "history: applying the columns records them" \
-        until_ok 10 grep -qx 'label mfr_type' "$REPO_DIR/.metafolder/gui/history/metarecord-list:columns"
+        until_ok 10 grep -qx 'label mfr_type' "$REPO_DIR/.metafolder/gui/history/metarecord-list.columns"
 
     # The help panel's box: Enter records, the keys recall.
     show_panel left help help:focus search
     typed 'trash'
     keys Return
     assert "history: applying the help search records it" \
-        until_ok 10 grep -qx trash "$REPO_DIR/.metafolder/gui/history/help:search"
+        until_ok 10 grep -qx trash "$REPO_DIR/.metafolder/gui/history/help.search"
     run help:focus search clear
     keys ctrl+p
     assert "history: ctrl+p in the help search recalls it" \
@@ -1627,7 +1627,7 @@ scenario_history() {
     typed 'trash'
     keys Return
     assert "history: stepping in the find bar records the needle" \
-        until_ok 10 grep -qx trash "$REPO_DIR/.metafolder/gui/history/shell:find"
+        until_ok 10 grep -qx trash "$REPO_DIR/.metafolder/gui/history/shell.find"
     keys BackSpace BackSpace BackSpace BackSpace BackSpace
     keys ctrl+p
     assert "history: ctrl+p in the find bar recalls it" \
@@ -1639,7 +1639,7 @@ scenario_history() {
     typed 'keys'
     keys Return
     assert "history: validating the config filter records it" \
-        until_ok 10 grep -qx keys "$REPO_DIR/.metafolder/gui/history/config:filter"
+        until_ok 10 grep -qx keys "$REPO_DIR/.metafolder/gui/history/config.filter"
     run config:focus filter
     keys BackSpace BackSpace BackSpace BackSpace ctrl+p
     assert "history: ctrl+p in the config filter recalls it" \
@@ -1649,13 +1649,13 @@ scenario_history() {
     typed 'go'
     keys Return
     assert "history: validating the variables filter records it" \
-        until_ok 10 grep -qx go "$REPO_DIR/.metafolder/gui/history/keybindings-variables:filter"
+        until_ok 10 grep -qx go "$REPO_DIR/.metafolder/gui/history/keybindings-variables.filter"
 
     show_panel left keybindings keybindings:focus key
     typed 'ctrl'
     keys Return
     assert "history: validating the key filter records it" \
-        until_ok 10 grep -qx ctrl "$REPO_DIR/.metafolder/gui/history/keybindings:key"
+        until_ok 10 grep -qx ctrl "$REPO_DIR/.metafolder/gui/history/keybindings.key"
     run keybindings:focus key
     keys BackSpace BackSpace BackSpace BackSpace ctrl+p
     assert "history: ctrl+p in the key filter recalls it" \

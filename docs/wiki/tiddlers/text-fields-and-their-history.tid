@@ -9,7 +9,7 @@ history works: [[Input history]]. An entry is never recorded while typing.
 
 !! With a history
 
-''Name'' is the field's name for `history:prev`, `history:next`, `history:search` and for `focus` in a keybinding: `—` means that only `self-focus` reaches it, while it has the focus. ''File'' is under `.metafolder/gui/history/`.
+''Name'' is the field's name for `history:prev`, `history:next`, `history:search` and for `focus` in a keybinding: `—` means that only `self-focus` reaches it, while it has the focus. ''File'' is under `.metafolder/gui/history/`, the zone's name with its `:` written `.` (`shell:command` is the file `shell.command`).
 
 |!Field |!Where |!Name |!File |!Recorded when |
 |command input, command mode (`:`) |the shell |— |`shell:command` |a command runs: the one chosen in the list, not the letters typed |

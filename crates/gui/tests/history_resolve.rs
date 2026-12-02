@@ -62,7 +62,7 @@ async fn test_resolves_metafolder_dir_and_roundtrips_history() {
     let dir = history::metafolder_dir_of(&proxy, "3a12bd48ad584bdabf3ab83a7f391bb9").await.unwrap();
     assert!(history::append(&dir, "shell:command", "repo:list").unwrap());
     assert_eq!(history::read(&dir, "shell:command", None).unwrap(), vec!["repo:list"]);
-    let file = metafolder.join("gui/history/shell:command");
+    let file = metafolder.join("gui/history/shell.command");
     assert_eq!(std::fs::read_to_string(file).unwrap(), "repo:list\n");
 }
 

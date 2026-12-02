@@ -9,7 +9,7 @@ summary: What .metafolder/ holds — config.json and its fields, the config/ dir
   config/              the repository's configuration, a git repository ([[Repository configuration]])
     schema.json        the optional user schema
     metadata-map.toml  the metadata map
-  gui/history/<zone>   the GUI's input histories (written by the GUI)
+  gui/history/<zone>   the GUI's input histories (written by the GUI; `:` as `.`)
   gui/context          the GUI's work context in force, if any (written by the GUI)
   internal/            never tracked
     kv/                the key-value store (LMDB data.mdb, daemon.lock, daemon.holder)

@@ -1,5 +1,6 @@
 //! Per-repo input history (doc "Input history"): one plain-text file per
-//! text zone under `.metafolder/gui/history/<zone>`, one entry per line,
+//! text zone under `.metafolder/gui/history/`, named as the zone with its `:`
+//! a `.` (`shell.command`), one entry per line,
 //! oldest first. Purely a GUI concern — the daemon has no part in it; the GUI
 //! resolves the repository's `.metafolder/` location (via `GET /repos`) and
 //! reads/writes the files itself. The files are ordinary trackable content
@@ -21,8 +22,9 @@ const MAX_ZONE_LEN: usize = 64;
 static LOCK: Mutex<()> = Mutex::new(());
 
 /// Validates a zone name: `[a-z0-9:_-]{1,64}`. The charset excludes `/`, `.`
-/// and uppercase, so a zone can never traverse out of the history directory
-/// nor collide with the `<zone>.tmp` write staging file.
+/// and uppercase, so a zone can never traverse out of the history directory,
+/// two zones never share a file once `:` is written `.`, and no zone file
+/// starts with the `.` of a write's staging file.
 pub fn validate_zone(zone: &str) -> Result<(), String> {
     let ok = !zone.is_empty()
         && zone.len() <= MAX_ZONE_LEN
@@ -34,8 +36,29 @@ pub fn validate_zone(zone: &str) -> Result<(), String> {
     }
 }
 
+/// A zone's file: its name with `:` written `.`, which Windows allows (a `:`
+/// there names a stream of another file).
 fn zone_file(metafolder_dir: &Path, zone: &str) -> PathBuf {
-    metafolder_dir.join(HISTORY_SUBDIR).join(zone)
+    metafolder_dir.join(HISTORY_SUBDIR).join(zone.replace(':', "."))
+}
+
+/// Gives a zone's file of the former name, the zone itself (`shell:command`),
+/// the new one — a conversion at opening (doc "Persisted format changes").
+/// Where both exist the new one is the zone's. Under the caller's `LOCK`.
+#[cfg(unix)]
+fn convert_former_name(metafolder_dir: &Path, zone: &str) -> Result<(), String> {
+    let former = metafolder_dir.join(HISTORY_SUBDIR).join(zone);
+    let file = zone_file(metafolder_dir, zone);
+    if former == file || file.exists() || !former.exists() {
+        return Ok(());
+    }
+    std::fs::rename(&former, &file).map_err(|e| format!("cannot rename history file: {e}"))
+}
+
+/// Windows allows no `:` in a name: no file of the former name was written.
+#[cfg(not(unix))]
+fn convert_former_name(_metafolder_dir: &Path, _zone: &str) -> Result<(), String> {
+    Ok(())
 }
 
 /// Resolves a repository uuid (dashed or 32-hex) to its `.metafolder/`
@@ -128,7 +151,9 @@ fn write_with(
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create history directory: {e}"))?;
     let mut content = entries.join("\n");
     content.push('\n');
-    let tmp = file.with_extension("tmp");
+    // Beside it, under a name no zone's file has (none starts with `.`).
+    let name = file.file_name().expect("a zone file has a name").to_string_lossy();
+    let tmp = dir.join(format!(".{name}.tmp"));
     std::fs::write(&tmp, content).map_err(|e| format!("cannot write history file: {e}"))?;
     std::fs::rename(&tmp, &file).map_err(|e| format!("cannot replace history file: {e}"))
 }
@@ -136,6 +161,7 @@ fn write_with(
 /// Raw line read of a zone file (no locking, no limit). Skips empty lines so a
 /// hand-edited file with blank runs stays well-formed.
 fn read_lines(metafolder_dir: &Path, zone: &str) -> Result<Vec<String>, String> {
+    convert_former_name(metafolder_dir, zone)?;
     let file = zone_file(metafolder_dir, zone);
     let bytes = match std::fs::read(&file) {
         Ok(bytes) => bytes,
@@ -182,8 +208,9 @@ mod tests {
         let dir = temp_metafolder("roundtrip");
         assert!(append(&dir, "shell:command", "repo:list").unwrap());
         assert_eq!(read(&dir, "shell:command", None).unwrap(), vec!["repo:list"]);
-        // The entry is a newline-terminated line under <metafolder>/gui/history/.
-        let file = dir.join("gui/history/shell:command");
+        // The entry is a newline-terminated line under <metafolder>/gui/history/,
+        // the zone's `:` a `.` in the file's name (Windows allows no `:`).
+        let file = dir.join("gui/history/shell.command");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "repo:list\n");
     }
 
@@ -222,6 +249,35 @@ mod tests {
             assert!(append(&dir, "z", entry).is_err(), "entry {entry:?} accepted");
         }
         assert_eq!(read(&dir, "z", None).unwrap(), Vec::<String>::new());
+    }
+
+    /// A file of the former name, `<zone>` with its `:`, is the zone's history:
+    /// it takes the new name the first time the zone is read.
+    #[cfg(unix)] // the former name is not allowed on Windows, where none was written
+    #[test]
+    fn test_a_file_of_the_former_name_is_moved_to_the_new_one() {
+        let dir = temp_metafolder("former_name");
+        let history = dir.join("gui/history");
+        std::fs::create_dir_all(&history).unwrap();
+        std::fs::write(history.join("shell:command"), "old-entry\n").unwrap();
+        assert_eq!(read(&dir, "shell:command", None).unwrap(), vec!["old-entry"]);
+        assert!(!history.join("shell:command").exists());
+        assert!(history.join("shell.command").exists());
+        // Once there, the new name wins over a former one written again later.
+        std::fs::write(history.join("shell:command"), "stale\n").unwrap();
+        append(&dir, "shell:command", "new-entry").unwrap();
+        assert_eq!(read(&dir, "shell:command", None).unwrap(), vec!["old-entry", "new-entry"]);
+    }
+
+    /// A zone named like another's staging file keeps its own history.
+    #[test]
+    fn test_no_zone_shares_a_file_with_another_s_write() {
+        let dir = temp_metafolder("staging");
+        append(&dir, "a", "of-a").unwrap();
+        append(&dir, "a:tmp", "of-a-tmp").unwrap();
+        append(&dir, "a", "of-a-again").unwrap();
+        assert_eq!(read(&dir, "a", None).unwrap(), vec!["of-a", "of-a-again"]);
+        assert_eq!(read(&dir, "a:tmp", None).unwrap(), vec!["of-a-tmp"]);
     }
 
     #[test]
