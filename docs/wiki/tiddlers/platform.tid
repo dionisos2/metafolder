@@ -26,6 +26,15 @@ What the daemon does without Linux, where it compiles:
 * ''no free-space probe'' off Unix: the store's map grows by its default room;
 * the calibration does not drop the store from the page cache off Linux, and so reads warm.
 
+''Windows paths.'' Rust's `canonicalize` gives a verbatim path there
+(`\\?\C:\Users\u\Music`): where the daemon resolves a root, a `.metafolder/` or a
+path it is given, it is written the ordinary way (`C:\Users\u\Music`) whenever that
+names the same file — under `MAX_PATH` (260), no reserved device name (`CON`,
+`NUL.txt`), no name ending in a dot or a space — and kept verbatim otherwise
+(`core::fsentry::canonical`; decided by the user, December 2026). A path deeper in the
+repository past `MAX_PATH` still needs the prefix when it is opened: not done
+([[Platform open questions]]).
+
 The tests that exercise what only Unix has — a mode, a symlink, a name that is not UTF-8, the simulated broker, real mounts — are Linux's or Unix's (`cfg`); off Linux the watcher tests run on the notify source only. The bench is a Linux tool, not built for Windows.
 
 And the GUI, off Linux: ''no decoder helper'' — the web view decodes, draws the posters, says what it cannot play, and PDF.js draws a PDF's pages ([[Decoding media in the web view]]). Off Unix:  ''no workspace shell'' — its persistent `bash` runs over pipes, FIFOs and process groups, so a typed line is refused, naming why ([[shell panel]]); a path the shell gives back, and one quoted for it, are taken at their text.

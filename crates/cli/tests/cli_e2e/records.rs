@@ -738,7 +738,10 @@ fn test_path_resolves_tracked_file() {
 
     let out = mf(&["-u", &repo, "path", &uuid]);
     assert_ok(&out);
-    assert_eq!(out.stdout.trim(), root.join("sub/file.txt").to_str().unwrap());
+    // The root as the daemon writes it: canonical, in the ordinary form on
+    // Windows (no `\\?\`, the long names of its directories).
+    let canonical = metafolder_core::fsentry::canonical(&root).unwrap();
+    assert_eq!(out.stdout.trim(), canonical.join("sub").join("file.txt").to_str().unwrap());
 
     let out = mf(&["-u", &repo, "path", "--relative", &uuid]);
     assert_ok(&out);
@@ -777,7 +780,8 @@ fn test_path_of_the_root_entry() {
 
     let out = mf(&["-u", &repo, "path", &root_uuid]);
     assert_ok(&out);
-    assert_eq!(out.stdout.trim(), root.to_str().unwrap());
+    let canonical = metafolder_core::fsentry::canonical(&root).unwrap();
+    assert_eq!(out.stdout.trim(), canonical.to_str().unwrap());
 
     let out = mf(&["-u", &repo, "path", "--relative", &root_uuid]);
     assert_ok(&out);
@@ -789,7 +793,8 @@ fn test_repo_root_prints_the_absolute_root() {
     let (repo, root) = init_repo("repo_root");
     let out = mf(&["-u", &repo, "repo", "root"]);
     assert_ok(&out);
-    assert_eq!(out.stdout, format!("{}\n", root.to_str().unwrap()));
+    let canonical = metafolder_core::fsentry::canonical(&root).unwrap();
+    assert_eq!(out.stdout, format!("{}\n", canonical.to_str().unwrap()));
 }
 
 #[test]

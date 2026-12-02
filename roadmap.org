@@ -41,7 +41,9 @@ one is kept; a video's is checked on Windows.
 - case-insensitive filesystems (doc "Case sensitivity");
 - a file's identity without =dev=/=ino= (Windows' volume serial and file
   index);
-- paths longer than 260 characters (the =\\?\= prefix);
+- paths longer than 260 characters (the =\\?\= prefix): a resolved root is
+  written without it when it can be (doc "Platform"); a deeper path past the
+  limit, opened with it, is left;
 - LMDB on Windows sizes the data file to the whole map at once;
 - the repository lock (=flock= → =LockFileEx=, doc "The repository lock"),
   the free-space probe (=statvfs= → =GetDiskFreeSpaceEx=);

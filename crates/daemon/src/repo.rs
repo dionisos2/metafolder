@@ -160,7 +160,7 @@ pub fn init_repository(
     name: Option<&str>,
     system: bool,
 ) -> Result<OpenedRepo> {
-    let root = root.canonicalize().map_err(|e| {
+    let root = metafolder_core::fsentry::canonical(root).map_err(|e| {
         DomainError::BadRequest(format!(
             "Cannot resolve path {root:?}: the root directory must exist ({e})"
         ))
@@ -190,7 +190,7 @@ pub fn init_repository(
         .with_context(|| format!("Failed to create {metafolder_dir:?}"))?;
     // Canonical from here on: the watcher and reconcile exclude internal/
     // by absolute path comparison.
-    let metafolder_dir = metafolder_dir.canonicalize().map_err(|e| {
+    let metafolder_dir = metafolder_core::fsentry::canonical(&metafolder_dir).map_err(|e| {
         DomainError::BadRequest(format!("Cannot resolve path {metafolder_dir:?}: {e}"))
     })?;
     let internal_dir = metafolder_dir.join(INTERNAL_DIR);
@@ -276,7 +276,7 @@ impl RepoLocator {
     pub fn metafolder_dir(&self) -> Result<PathBuf> {
         let metafolder_dir = match self {
             RepoLocator::Root(root) => {
-                let root = root.canonicalize().map_err(|e| {
+                let root = metafolder_core::fsentry::canonical(root).map_err(|e| {
                     DomainError::BadRequest(format!(
                         "Cannot resolve path {root:?}: the root directory must exist ({e})"
                     ))
@@ -288,7 +288,7 @@ impl RepoLocator {
         if !RepoConfig::exists(&metafolder_dir) {
             bail!("No repository found at {metafolder_dir:?} (missing config.json)");
         }
-        Ok(metafolder_dir.canonicalize().map_err(|e| {
+        Ok(metafolder_core::fsentry::canonical(&metafolder_dir).map_err(|e| {
             DomainError::BadRequest(format!("Cannot resolve path {metafolder_dir:?}: {e}"))
         })?)
     }
@@ -326,7 +326,7 @@ pub fn load_repository(locator: RepoLocator) -> Result<OpenedRepo> {
     if let RepoLocator::Root(root) = &locator {
         // Resolved by `metafolder_dir` already; not its parent, which a
         // symlinked `.metafolder/` would put elsewhere.
-        let root = root.canonicalize()?;
+        let root = metafolder_core::fsentry::canonical(root)?;
         if config.root != root {
             config.set_root(root, &metafolder_dir);
             config.write(&metafolder_dir)?;

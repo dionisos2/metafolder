@@ -1473,10 +1473,9 @@ impl AppState {
         // Before anything is written: a refused name must leave no repository
         // behind, or the same root could not be initialised under another one.
         // A root that does not resolve is `init_repository`'s to report.
-        if let Some(name) = name
-            .map(str::to_string)
-            .or_else(|| root.canonicalize().ok().map(|root| repo::default_name(&root)))
-        {
+        if let Some(name) = name.map(str::to_string).or_else(|| {
+            metafolder_core::fsentry::canonical(root).ok().map(|root| repo::default_name(&root))
+        }) {
             self.ensure_name_available(&name)?;
         }
         let opened = repo::init_repository(root, metafolder, name, system)?;
@@ -1505,8 +1504,7 @@ impl AppState {
     /// read nothing in.
     pub fn load_repo_with(&self, locator: RepoLocator, in_memory: bool) -> Result<Uuid, ApiError> {
         let metafolder_dir = match &locator {
-            RepoLocator::Root(root) => root
-                .canonicalize()
+            RepoLocator::Root(root) => metafolder_core::fsentry::canonical(root)
                 .map_err(|_| {
                     ApiError::bad_request(format!(
                         "Cannot resolve path {root:?}: the root directory must exist"
@@ -1680,8 +1678,7 @@ impl AppState {
     ) -> Result<(Uuid, crate::backup::Restored), ApiError> {
         // Resolved by hand: `config.json` may be what was lost.
         let metafolder = match &locator {
-            RepoLocator::Root(root) => root
-                .canonicalize()
+            RepoLocator::Root(root) => metafolder_core::fsentry::canonical(root)
                 .map_err(|_| {
                     ApiError::bad_request(format!(
                         "Cannot resolve path {root:?}: the root directory must exist"

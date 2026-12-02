@@ -217,7 +217,12 @@ async fn test_two_known_repositories_with_one_name_are_refused() {
     let (status, body) = request(&app, "POST", "/repos/load", Some(json!({"name": "music"}))).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     let error = body["error"].as_str().unwrap();
-    assert!(error.contains(a.to_str().unwrap()) && error.contains(b.to_str().unwrap()), "{error}");
+    // The roots as the daemon writes them: canonical.
+    let named = |root: &std::path::Path| {
+        let root = metafolder_core::fsentry::canonical(root).unwrap();
+        error.contains(root.to_str().unwrap())
+    };
+    assert!(named(&a) && named(&b), "{error}");
 }
 
 #[tokio::test]

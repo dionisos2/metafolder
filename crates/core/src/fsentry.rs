@@ -38,10 +38,60 @@ pub fn entry_path(path: &Path) -> std::io::Result<std::path::PathBuf> {
     match (path.parent(), path.file_name()) {
         (Some(parent), Some(name)) => {
             let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
-            Ok(parent.canonicalize()?.join(name))
+            Ok(canonical(parent)?.join(name))
         }
-        _ => path.canonicalize(),
+        _ => canonical(path),
     }
+}
+
+/// `path`, canonicalised: absolute, links and `..` resolved. On Windows
+/// `canonicalize` gives the verbatim form (`\\?\C:\…`), which surprises a user
+/// and some programs: it is written the ordinary way (`C:\…`) whenever that
+/// names the same file (doc "Platform"). Elsewhere it is `canonicalize`.
+pub fn canonical(path: &Path) -> std::io::Result<std::path::PathBuf> {
+    let resolved = path.canonicalize()?;
+    #[cfg(windows)]
+    if let Some(plain) = resolved.to_str().and_then(simplify_verbatim) {
+        return Ok(std::path::PathBuf::from(plain));
+    }
+    Ok(resolved)
+}
+
+/// The ordinary form of a verbatim Windows path, or `None` when `path` is not
+/// verbatim or the ordinary form would name another file — or none: past
+/// `MAX_PATH`, holding a reserved device name (`CON`, `NUL.txt`), a name
+/// ending in a dot or a space (dropped), a `/` (a separator) or a `.`/`..`
+/// (resolved), or on a volume with no drive letter. Pure, so tested anywhere.
+#[cfg(any(windows, test))]
+pub(crate) fn simplify_verbatim(path: &str) -> Option<String> {
+    const MAX_PATH: usize = 260;
+    let plain = if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else {
+        let rest = path.strip_prefix(r"\\?\")?;
+        let bytes = rest.as_bytes();
+        if !(bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':') {
+            return None;
+        }
+        rest.to_string()
+    };
+    // MAX_PATH counts the terminating NUL.
+    if plain.encode_utf16().count() >= MAX_PATH || plain.contains('/') {
+        return None;
+    }
+    let reserved = |name: &str| {
+        let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+        matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.len() == 4
+                && stem.as_bytes()[3].is_ascii_digit()
+                && stem.as_bytes()[3] != b'0')
+    };
+    let ordinary =
+        plain.split('\\').skip(1).filter(|n| !n.is_empty()).all(|name| {
+            name != "." && name != ".." && !name.ends_with(['.', ' ']) && !reserved(name)
+        });
+    ordinary.then_some(plain)
 }
 
 /// `root` joined with `rel`, a repository-relative path as `resolve-tree`
@@ -100,6 +150,30 @@ pub fn tree_path_under(root: &Path, abs: &Path) -> Option<crate::metarecord::Tre
 
 #[cfg(test)]
 mod tests {
+
+    /// A verbatim path is written the ordinary way when that names the same
+    /// file (doc "Platform"); otherwise it stays as it is.
+    #[test]
+    fn a_verbatim_path_is_simplified_only_when_that_changes_nothing() {
+        use super::simplify_verbatim as s;
+        assert_eq!(s(r"\\?\C:\Users\u\Music").as_deref(), Some(r"C:\Users\u\Music"));
+        assert_eq!(s(r"\\?\C:\").as_deref(), Some(r"C:\"));
+        assert_eq!(s(r"\\?\UNC\nas\share\a").as_deref(), Some(r"\\nas\share\a"));
+        // Not verbatim: nothing to do.
+        assert_eq!(s(r"C:\Users"), None);
+        // Kept verbatim: what the ordinary form would read otherwise.
+        let long = format!(r"\\?\C:\{}", "a".repeat(300));
+        assert_eq!(s(&long), None, "past MAX_PATH");
+        assert_eq!(s(r"\\?\C:\dir\CON"), None, "a reserved name");
+        assert_eq!(s(r"\\?\C:\dir\nul.txt"), None, "a reserved name with an extension");
+        assert_eq!(s(r"\\?\C:\dir\trailing."), None, "a trailing dot is dropped");
+        assert_eq!(s(r"\\?\C:\dir\trailing "), None, "so is a trailing space");
+        assert_eq!(s(r"\\?\C:\a/b"), None, "a slash is a separator");
+        assert_eq!(s(r"\\?\C:\a\..\b"), None, "a dot-dot is resolved");
+        assert_eq!(s(r"\\?\Volume{0b1c}\a"), None, "no drive letter to write");
+        // A name merely starting like a reserved one is ordinary.
+        assert_eq!(s(r"\\?\C:\console").as_deref(), Some(r"C:\console"));
+    }
     use super::*;
 
     fn tmp() -> std::path::PathBuf {

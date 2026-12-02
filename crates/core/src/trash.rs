@@ -301,7 +301,8 @@ impl TrashDir {
         let path = self.index_path();
         std::fs::create_dir_all(&path)
             .map_err(|e| TrashError(format!("cannot create the trash: {e}")))?;
-        let key = path.canonicalize().map_err(|e| index_err("open the trash index", e))?;
+        let key =
+            crate::fsentry::canonical(&path).map_err(|e| index_err("open the trash index", e))?;
         let mut open = OPEN.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(index) = open.get(&key) {
             return Ok(index.clone());

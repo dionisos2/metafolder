@@ -140,7 +140,7 @@ pub struct BorrowRequest {
 /// The remote `.metafolder/` a request names, resolved, and its configuration.
 pub fn remote_of(req: &BorrowRequest) -> Result<(PathBuf, PathBuf, RepoConfig)> {
     let resolve = |p: &Path| {
-        p.canonicalize().map_err(|e| {
+        metafolder_core::fsentry::canonical(p).map_err(|e| {
             anyhow::Error::from(DomainError::BadRequest(format!(
                 "Cannot resolve path {}: {e}",
                 p.display()
@@ -348,7 +348,8 @@ pub fn check_still_borrowed(local: &Path, borrowed: &Borrowed) -> Result<()> {
     let internal = borrowed.metafolder.join(INTERNAL_DIR);
     let ours = read_marker(&internal).is_some_and(|m| {
         m.host == host_name()
-            && (m.copy == local || m.copy.canonicalize().ok().as_deref() == Some(local))
+            && (m.copy == local
+                || metafolder_core::fsentry::canonical(&m.copy).ok().as_deref() == Some(local))
     });
     if ours {
         return Ok(());

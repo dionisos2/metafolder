@@ -139,7 +139,7 @@ impl RepoConfig {
         if config.root.is_relative() {
             let joined = containing_dir(metafolder_dir).join(&config.root);
             // Not required to exist: a backup's copy of the file is read too.
-            let resolved = joined.canonicalize().unwrap_or(joined);
+            let resolved = metafolder_core::fsentry::canonical(&joined).unwrap_or(joined);
             config.root_relative = Some(std::mem::replace(&mut config.root, resolved));
         }
         Ok(config)

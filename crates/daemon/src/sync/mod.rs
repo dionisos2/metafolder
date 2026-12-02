@@ -84,7 +84,8 @@ static OPEN: LazyLock<Mutex<HashMap<PathBuf, (PathBuf, SyncDb)>>> = LazyLock::ne
 /// format.
 pub fn open(path: &Path) -> Result<SyncDb> {
     std::fs::create_dir_all(path).with_context(|| format!("create {}", path.display()))?;
-    let key = path.canonicalize().with_context(|| format!("resolve {}", path.display()))?;
+    let key = metafolder_core::fsentry::canonical(path)
+        .with_context(|| format!("resolve {}", path.display()))?;
     let mut open = OPEN.lock_recover();
     if let Some((_, db)) = open.get(&key) {
         return Ok(db.clone());
@@ -156,7 +157,7 @@ pub fn open(path: &Path) -> Result<SyncDb> {
 /// place, where LMDB allows one opening of a file per process. The
 /// environment closes once a request still holding it is done.
 pub fn forget_under(dir: &Path) {
-    let canonical = dir.canonicalize().ok();
+    let canonical = metafolder_core::fsentry::canonical(dir).ok();
     OPEN.lock_recover().retain(|key, (given, _)| {
         !(given.starts_with(dir) || canonical.as_ref().is_some_and(|c| key.starts_with(c)))
     });
