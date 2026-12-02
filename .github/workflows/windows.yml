@@ -40,11 +40,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # Through run-tests.sh (Git Bash), for its totals and the names of the
       # tests that failed; the output is kept for scripts/dev/windows-ci.sh.
+      # The timing pass included: it holds the tests of the real watcher, and
+      # the runner has nothing else to do (doc "Tests that fail under load").
       - name: cargo test
         shell: bash
         run: |
           mkdir -p ci-out
-          scripts/dev/run-tests.sh --no-timing --exclude metafolder-bench --no-fail-fast 2>&1 \
+          scripts/dev/run-tests.sh --exclude metafolder-bench --no-fail-fast 2>&1 \
             | tee ci-out/tests.log
           exit "${PIPESTATUS[0]}"
       # What the build took, to keep an eye on the 14 GB.
