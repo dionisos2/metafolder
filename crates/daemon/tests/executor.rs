@@ -520,7 +520,7 @@ fn test_an_arrival_two_departures_could_be_is_paired_with_neither() {
     // stat, either record could be the arrival's, and a wrong guess hands a
     // file another one's fields. Without an identity, neither is taken — both
     // are orphaned, the arrival is new, and `mf orphan relink` can match them
-    // by content. With one (Unix's `mfr_inode`), the arrival is p.
+    // by content. With one (`mfr_inode`), the arrival is p.
     let (repo, root, _) = setup("alike_ambiguous");
     write_alike(&root, &["/d/p", "/d/q"]);
     enqueue(
@@ -541,7 +541,7 @@ fn test_an_arrival_two_departures_could_be_is_paired_with_neither() {
     executor::flush_pending(&repo).unwrap();
 
     let r = resolve(&repo, "/r").expect("the arrival is tracked");
-    if cfg!(unix) {
+    if field_value(&repo, r, "mfr_inode").is_some() {
         // Its identity says which it is: p, moved and renamed.
         assert_eq!(r, p, "the identity settles what the stat could not");
     } else {
@@ -597,6 +597,71 @@ fn test_a_directory_removed_and_created_elsewhere_carries_its_subtree() {
 
     assert_eq!(resolve(&repo, "/albums/trip"), Some(trip));
     assert_eq!(resolve(&repo, "/albums/trip/x.jpg"), Some(x), "the subtree follows");
+}
+
+#[test]
+fn test_a_directory_removed_created_elsewhere_and_worked_in_keeps_its_records() {
+    // Windows' report of `mv in/trip out/trip`, a file written in it, and one
+    // moved out of it: the directory's mtime changed with its content, so only
+    // its identity and its creation time say it is the one that left.
+    let (repo, root, _) = setup("dir_move_work");
+    write_file(&root, "/in/trip/x.jpg", b"x");
+    std::fs::create_dir(root.join("out")).unwrap();
+    track(&repo, &["/in", "/out"]);
+    let (trip, x) =
+        (resolve(&repo, "/in/trip").unwrap(), resolve(&repo, "/in/trip/x.jpg").unwrap());
+
+    std::fs::rename(root.join("in/trip"), root.join("out/trip")).unwrap();
+    write_file(&root, "/out/trip/y.jpg", b"y");
+    std::fs::rename(root.join("out/trip/x.jpg"), root.join("out/x.jpg")).unwrap();
+    enqueue(
+        &repo,
+        &[
+            FsEvent::Remove("/in/trip".into()),
+            FsEvent::Create("/out/trip".into()),
+            FsEvent::Create("/out/trip/y.jpg".into()),
+            FsEvent::Remove("/out/trip/x.jpg".into()),
+            FsEvent::Create("/out/x.jpg".into()),
+        ],
+    );
+    executor::flush_pending(&repo).unwrap();
+
+    assert_eq!(resolve(&repo, "/out/trip"), Some(trip), "the directory keeps its record");
+    assert_eq!(resolve(&repo, "/out/x.jpg"), Some(x), "and the file moved out of it");
+    assert!(resolve(&repo, "/out/trip/y.jpg").is_some());
+}
+
+#[test]
+fn test_a_file_moved_back_into_a_name_reused_after_its_folder_moved_keeps_its_record() {
+    // `mv d e; rm e/x; mkdir d; echo > d/x; mv e/y d/y`, as Windows reports
+    // it: the departure `e/y` is where the batch's first move put `d/y`, and
+    // the arrival `d/y` is no longer what the store holds at `d/y`.
+    let (repo, root, _) = setup("dir_reuse");
+    write_file(&root, "/d/x", b"x");
+    write_file(&root, "/d/y", b"y");
+    track(&repo, &["/d"]);
+    let (x, y) = (resolve(&repo, "/d/x").unwrap(), resolve(&repo, "/d/y").unwrap());
+
+    std::fs::rename(root.join("d"), root.join("e")).unwrap();
+    std::fs::remove_file(root.join("e/x")).unwrap();
+    write_file(&root, "/d/x", b"a new x");
+    std::fs::rename(root.join("e/y"), root.join("d/y")).unwrap();
+    enqueue(
+        &repo,
+        &[
+            FsEvent::Rename("/d".into(), "/e".into()),
+            FsEvent::Remove("/e/x".into()),
+            FsEvent::Create("/d".into()),
+            FsEvent::Create("/d/x".into()),
+            FsEvent::Remove("/e/y".into()),
+            FsEvent::Create("/d/y".into()),
+        ],
+    );
+    executor::flush_pending(&repo).unwrap();
+
+    assert_eq!(resolve(&repo, "/d/y"), Some(y), "y's record follows it back into d");
+    assert_ne!(resolve(&repo, "/d/x"), Some(x), "the new d/x is a new file");
+    assert_eq!(field_value(&repo, x, "mfr_path"), Some(Value::Nothing));
 }
 
 /// Files alike by the stat a move keeps, moved *and renamed*: the name cannot

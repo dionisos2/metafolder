@@ -41,15 +41,22 @@ the old path and, unrelated to it, the arrival of the new one: Windows does so f
 every move between directories (`Remove` then `Create`), and inotify loses the
 pairing in the cases below. Read literally, the file left and a stranger arrived.
 So before anything is written, an arrival with no metarecord is matched against
-the batch's departures — removals and renames away — that are gone from disk and
-still tracked: on type, size and mtime, what a move keeps exactly; then on the
-entry's identity, `mfr_inode`, which a move within a filesystem keeps too. The
-departure of the arrival's identity is the one; a departure of another identity is
-another file; one with no identity recorded (a record a reconcile has not refreshed
-yet, a platform that records none) is left to the name, as below. The pair becomes
-one `Rename` at the departure's place, so a moved directory carries its subtree.
-The stat is required before the identity counts: an inode number freed by a
-removal is handed out again, and a file created in the same batch may get it.
+the batch's earlier departures — removals and renames away — that are gone from
+disk and still tracked. Its ''identity'' first, `mfr_inode`, which a move within a
+filesystem keeps: the departure of the same identity and kind, when their birth
+time (`mfr_btime`, both recorded) or the stat a move keeps — type, size, mtime —
+agrees too. The second condition is there because an inode number freed by a
+removal is handed out again, and a file created in the same batch may get it; it
+is born later. The birth time is what pairs a directory moved and worked in within
+the batch — `mv in/trip out/trip`, a file written in it — whose mtime changed with
+its content. Without an identity on either side (a record a reconcile has not
+refreshed yet, FAT or exFAT) the stat decides, and the name between alike files, as
+below; a departure of another identity is another file. The pair becomes one
+`Rename` at the departure's place, so a moved directory carries its subtree.
+
+Paths are read through the batch's moves so far: after `mv d e`, the departure
+`e/y` is the record the store holds at `d/y`, and an arrival at `d/y` is not that
+record — `mv d e; mkdir d; mv e/y d/y` keeps `y`'s record.
 
 ''Moves into a new directory.'' "Create a folder, drop a file into it": with watches per
 directory, only the `From` half arrives — the new folder's watch cannot exist before the
