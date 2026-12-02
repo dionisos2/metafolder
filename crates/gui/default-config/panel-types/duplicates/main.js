@@ -1,7 +1,7 @@
 // duplicates panel: the repository's groups of byte-identical files, worst
 // reclaimable space first (doc "duplicates panel"). Groups are collapsed; Enter
-// expands one into its members' paths (and shows a member in the viewer panel), `+` marking a member that shares an
-// inode with another — removing that name frees nothing.
+// expands one into its members' paths (and shows a member in the viewer panel), `+` marking a member that has
+// other names (`mfr_links`) — removing that name frees nothing.
 //
 // Highlighting a row publishes it as `selected_metarecord` — a member, or the
 // group itself on a header row, so the detail panel can show what the row
@@ -45,7 +45,7 @@ function text(rec, name) {
 }
 
 /**
- * @typedef {{ uuid: string, path: string, absPath: string, inode: string }} Member
+ * @typedef {{ uuid: string, path: string, absPath: string, linked: boolean }} Member
  * @typedef {{ uuid: string, hash: string, size: number, count: number,
  *   reclaimable: number, expanded: boolean, members: Member[] | null }} Group
  *
@@ -145,7 +145,7 @@ export function mount(root, metafolder) {
                     await commands.invoke(['panel:open', 'other', what]);
                   },
                 }),
-                el('span', { class: 'linked' }, row.member.inode ? '+' : ' '),
+                el('span', { class: 'linked' }, row.member.linked ? '+' : ' '),
                 el('span', { class: 'path' }, row.member.path),
               ],
             );
@@ -229,7 +229,7 @@ export function mount(root, metafolder) {
       const page = /** @type {{results?: Metafolder.Metarecord[]}} */ (
         await daemon.call('POST', `/repos/${r}/query`, {
           query,
-          select: ['mfr_path', 'mfr_inode'],
+          select: ['mfr_path', 'mfr_links'],
           limit: PAGE,
         })
       );
@@ -243,8 +243,9 @@ export function mount(root, metafolder) {
           uuid: rec.uuid,
           path: rel === '' ? '(no path)' : rel,
           absPath: rel === '' || repoRoot === null ? '' : `${repoRoot}${rel}`,
-          // The inode identity, which marks the names of one file (`+`).
-          inode: text(rec, 'mfr_inode'),
+          // More than one name for the file (`+`): removing this one frees
+          // nothing.
+          linked: field(rec, 'mfr_links') !== undefined,
         };
       });
     } catch (error) {

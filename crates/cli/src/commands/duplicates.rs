@@ -100,7 +100,7 @@ pub(super) fn print_group_members(ctx: &Ctx, base: &str, group: &str) -> Result<
     loop {
         let mut body = json!({
             "query": member_query,
-            "select": ["mfr_path", "mfr_inode"],
+            "select": ["mfr_path", "mfr_links"],
             "limit": ctx.page_size,
         });
         if let Some(c) = &cursor {
@@ -121,7 +121,7 @@ pub(super) fn print_group_members(ctx: &Ctx, base: &str, group: &str) -> Result<
         let Some(uuid) = member["uuid"].as_str() else { continue };
         let linked = member["fields"]
             .as_array()
-            .is_some_and(|fields| fields.iter().any(|f| f["name"] == "mfr_inode"));
+            .is_some_and(|fields| fields.iter().any(|f| f["name"] == "mfr_links"));
         let mark = if linked { '+' } else { ' ' };
         let path = metafolder_core::sync::lookup::paths_in(&resolved[uuid])
             .first()
@@ -321,7 +321,7 @@ pub fn duplicate_copies(ctx: &Ctx, args: &CopiesArgs) -> Result<i32, CliError> {
     loop {
         let mut body = json!({
             "query": victims,
-            "select": ["mfr_duplicate_group", "mfr_size", "mfr_inode"],
+            "select": ["mfr_duplicate_group", "mfr_size", "mfr_links"],
             "limit": ctx.page_size,
         });
         if let Some(c) = &cursor {
@@ -362,7 +362,7 @@ pub fn duplicate_copies(ctx: &Ctx, args: &CopiesArgs) -> Result<i32, CliError> {
             groups.insert(group.to_string());
         }
         // A name sharing its inode frees nothing once trashed.
-        if field(rec, "mfr_inode").is_none() {
+        if field(rec, "mfr_links").is_none() {
             reclaimable += field(rec, "mfr_size").and_then(|s| s.as_u64()).unwrap_or(0);
         }
         copies.push((path, uuid.to_string()));

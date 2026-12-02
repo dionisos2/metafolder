@@ -57,9 +57,10 @@ function group(uuid: string, size: number, count: number, reclaimable: number) {
   };
 }
 
-/** A member: its path (resolved separately), its inode when hard-linked, and
- *  its group when the test holds several (else it is in every group). */
-type Member = { uuid: string; path: string; inode?: string; group?: string };
+/** A member: its path (resolved separately), its inode (every file has one,
+ *  its uuid by default), its number of names when hard-linked, and its group
+ *  when the test holds several (else it is in every group). */
+type Member = { uuid: string; path: string; inode?: string; links?: number; group?: string };
 
 /** The members of group `uuid`. */
 const membersOf = (members: Member[], uuid: string | undefined) =>
@@ -77,7 +78,10 @@ function daemonStub(calls: Call[], groups: unknown[], members: Member[], failLoa
       return {
         results: membersOf(members, query.value?.value).map((m) => ({
           uuid: m.uuid,
-          fields: m.inode ? [{ name: 'mfr_inode', value: str(m.inode) }] : [],
+          fields: [
+            { name: 'mfr_inode', value: str(m.inode ?? m.uuid) },
+            ...(m.links ? [{ name: 'mfr_links', value: { type: 'int', value: m.links } }] : []),
+          ],
         })),
       };
     }
@@ -561,8 +565,8 @@ describe('duplicates panel, the harder paths', () => {
 
   test('a hard-linked copy is marked', async () => {
     const members = [
-      { uuid: 'm1', path: '/orig', inode: '7' },
-      { uuid: 'm2', path: '/link', inode: '7' },
+      { uuid: 'm1', path: '/orig', inode: '7', links: 2 },
+      { uuid: 'm2', path: '/link', inode: '7', links: 2 },
       { uuid: 'm3', path: '/copy' },
     ];
     const p = await mountPanel([group('g1', 16, 3, 16)], members);

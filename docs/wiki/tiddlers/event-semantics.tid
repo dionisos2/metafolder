@@ -14,9 +14,9 @@ summary: What the flush does for each kind of filesystem event — and the cases
 |`Modify(Metadata)` |Refresh permissions, owner, group and mtime; the hashes stay valid |
 
 Where a backend cannot tell data from metadata changes, `Modify(Data)` applies.
-`mfr_inode` belongs to the stat fields: written when the link count exceeds one, removed
-when it is back to one, by every path that refreshes stat fields and no other
-([[What counts as a duplicate]]).
+`mfr_inode` and `mfr_links` belong to the stat fields: the identity on every entry, the
+link count when it exceeds one, removed when it is back to one, by every path that
+refreshes stat fields and no other ([[What counts as a duplicate]]).
 
 ''Refreshes are idempotent.'' When the stored size and mtime (and, for metadata, the
 attributes) already equal what `stat` says, nothing is written — no operation, no new

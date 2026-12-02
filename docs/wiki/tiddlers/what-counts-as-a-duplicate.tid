@@ -23,24 +23,25 @@ Several paths can name the same inode: identical by construction, so
 duplicates — but removing one frees nothing, and a tool that reports reclaimable
 space without accounting for them lies.
 
-The daemon records `mfr_inode` (`"<dev>:<ino>"`) on a file whose link count is
-greater than one; its ''presence'' marks a hard-linked file. It comes from the
-`stat` already done while walking, so it costs no extra system call, and it is
-written for hard-linked files only. The device is part of the value because an
-inode number is unique only within one filesystem, and a repository can span
-several.
+The daemon records `mfr_inode` (`"<dev>:<ino>"`) on every entry — its identity,
+which also re-pairs a move ([[mfr_inode]]) — and `mfr_links`, the link count, on a
+file whose link count is greater than one: its ''presence'' marks a hard-linked file.
+Both come from the `stat` already done while walking, so they cost no extra system
+call. The device is part of the identity because an inode number is unique only
+within one filesystem, and a repository can span several.
 
 Within a group, members sharing one `mfr_inode` are one file under several
 names, so the space a group wastes is counted over distinct inodes, a member
-without `mfr_inode` counting as its own:
+without `mfr_inode` (Windows, or a record a reconcile has not refreshed yet)
+counting as its own:
 
 ```
 reclaimable = mfr_content_size × (distinct inodes − 1)
 ```
 
 ''Known staleness.'' Creating or removing a link fires a filesystem event for
-''that'' path only: after `ln A B`, `B` has its `mfr_inode` and `A` none until
-something re-stats it, so the group counts two distinct inodes and reclaimable
-space is ''over''-reported — the error is on the side of promising space that
-removing a name would not free, never of hiding a duplicate. A reconcile
-corrects it.
+''that'' path only: after `ln A B`, `B` has its `mfr_links` and `A` none until
+something re-stats it, so `A` shows no `+` and trashing it counts its size as
+freed — the error is on the side of promising space that removing a name would
+not free, never of hiding a duplicate. A reconcile corrects it. The group's own
+count is exact: both names already carry the same `mfr_inode`.

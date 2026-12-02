@@ -78,18 +78,21 @@ pub fn stat_fields(path: &Path) -> Result<Vec<Field>> {
         ));
         fields.push(Field::new("mfr_uid", Value::Int(meta.uid() as i64)));
         fields.push(Field::new("mfr_gid", Value::Int(meta.gid() as i64)));
-        // `mfr_inode` marks a *hard-linked* file by its presence alone (the
+        // `mfr_inode` is the entry's identity, which a rename or a move within
+        // its filesystem keeps: the watcher re-pairs a move delivered in two
+        // unrelated halves with it (doc "Event semantics"). The device is part
+        // of the value because an inode number is unique only within one
+        // filesystem, and a repository may span several. Everything it needs
+        // is already in the `stat` above, so it costs no syscall.
+        fields
+            .push(Field::new("mfr_inode", Value::String(format!("{}:{}", meta.dev(), meta.ino()))));
+        // `mfr_links` marks a *hard-linked* file by its presence alone (the
         // `mfr_mount` convention), so it is written only when there is more
-        // than one name for the bytes. Everything it needs is already in the
-        // `stat` above, so it costs no syscall — and nothing at all for the
-        // overwhelming majority of files. The device is part of the value
-        // because an inode number is unique only within one filesystem, and a
-        // repository may span several (doc "What counts as a duplicate").
-        if meta.nlink() > 1 {
-            fields.push(Field::new(
-                "mfr_inode",
-                Value::String(format!("{}:{}", meta.dev(), meta.ino())),
-            ));
+        // than one name for the bytes — nothing at all for the overwhelming
+        // majority of files (doc "What counts as a duplicate"). Never on a
+        // directory, whose link count is its subdirectories'.
+        if !file_type.is_dir() && meta.nlink() > 1 {
+            fields.push(Field::new("mfr_links", Value::Int(meta.nlink() as i64)));
         }
     }
     Ok(fields)

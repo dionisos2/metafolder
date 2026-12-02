@@ -1,8 +1,14 @@
 title: mfr_inode
 tags: [[Reserved field]] [[What counts as a duplicate]]
 kind: reference
-summary: <dev>:<ino>, only on a file with more than one hard link — its presence marks a hard link.
+summary: <dev>:<ino>, on every file, directory and symlink — its identity on its filesystem, which a rename or a move keeps.
 
+An entry's identity: a rename or a move within its filesystem keeps it, so the
+watcher re-pairs with it a move it received as two unrelated halves ([[Event semantics]]).
 Two files with the same `mfr_inode` are one file under two names: they are not
-counted as reclaimable duplicates ([[What counts as a duplicate]]). Unix only
-([[File metadata fields]]).
+counted as reclaimable duplicates ([[What counts as a duplicate]]). Whether a file
+has other names is [[mfr_links]].
+
+Unix only for now ([[File metadata fields]]). A repository from before December 2026
+carried it on hard-linked files only: the next reconcile writes it on the others —
+once, one operation each.

@@ -721,8 +721,8 @@ fn metadata_off_extracts_nothing() {
 
 #[cfg(unix)] // a file's identity off Unix is not built (roadmap)
 #[test]
-fn reconcile_records_and_then_removes_mfr_inode() {
-    // `mfr_inode`'s presence marks a hard-linked file. A stat set is applied as
+fn reconcile_records_and_then_removes_mfr_links() {
+    // `mfr_links`' presence marks a hard-linked file. A stat set is applied as
     // "set these fields", so its disappearance has to be written explicitly —
     // otherwise a file that lost its second name keeps claiming to be linked
     // and the reclaimable space is over-reported (doc "What counts as a duplicate").
@@ -733,18 +733,41 @@ fn reconcile_records_and_then_removes_mfr_inode() {
 
     let a = resolve(&repo, "/a.txt").unwrap();
     let b = resolve(&repo, "/b.txt").unwrap();
+    assert_eq!(field_value(&repo, a, "mfr_links"), Some(Value::Int(2)));
     let inode = field_value(&repo, a, "mfr_inode");
-    assert!(inode.is_some(), "a hard-linked file must carry mfr_inode");
+    assert!(inode.is_some(), "every file carries mfr_inode");
     assert_eq!(inode, field_value(&repo, b, "mfr_inode"), "both names, one inode");
 
     std::fs::remove_file(root.join("b.txt")).unwrap();
     // The removal is written by the *refresh* pass, which is opt-in.
     reconcile::reconcile_full(&repo, None, false, false, true).unwrap();
     assert_eq!(
-        field_value(&repo, a, "mfr_inode"),
+        field_value(&repo, a, "mfr_links"),
         None,
         "back to a single name ⇒ the field must be gone, not stale"
     );
+    assert_eq!(field_value(&repo, a, "mfr_inode"), inode, "the identity stays");
+}
+
+/// A repository from before every entry carried its identity: the next
+/// reconcile writes `mfr_inode` on a file whose size and mtime did not change
+/// (doc "mfr_inode").
+#[test]
+fn reconcile_gives_an_older_record_its_mfr_inode() {
+    let (repo, root) = setup("inode_fill");
+    write_file(&root, "a.txt", b"older");
+    run(&repo);
+    let a = resolve(&repo, "/a.txt").unwrap();
+    {
+        let mut conn = repo.conn.lock().unwrap();
+        let mut w = Writer::begin(&mut conn, None).unwrap();
+        w.clear_field_as(metafolder_daemon::log::OpType::FileModified, a, "mfr_inode").unwrap();
+        w.commit().unwrap();
+    }
+    assert_eq!(field_value(&repo, a, "mfr_inode"), None);
+    // With the refresh pass, as `mf reconcile` runs it by default.
+    reconcile::reconcile_full(&repo, None, false, false, true).unwrap();
+    assert!(field_value(&repo, a, "mfr_inode").is_some());
 }
 
 /// A broken symlink is a file that is *present* — the walk tracks it (it stats

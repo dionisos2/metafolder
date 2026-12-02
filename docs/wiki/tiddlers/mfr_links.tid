@@ -1,0 +1,9 @@
+title: mfr_links
+tags: [[Reserved field]] [[What counts as a duplicate]]
+kind: reference
+summary: The number of names of a file with more than one hard link — its presence marks a hard link.
+
+Written only when a file's link count exceeds one, removed when it is back to one —
+its presence marks a hard-linked file, the `+` of `mf duplicate list` and of the
+[[duplicates panel]]. Never on a directory, whose link count is its subdirectories'.
+Which names are the same file is [[mfr_inode]]. Unix only ([[File metadata fields]]).

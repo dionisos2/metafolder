@@ -1468,7 +1468,7 @@ impl Apply<'_, '_> {
             return self.hand_over_if_marked(uuid);
         }
         for field in &stat {
-            if matches!(field.name.as_str(), "mfr_size" | "mfr_mtime" | "mfr_inode") {
+            if matches!(field.name.as_str(), "mfr_size" | "mfr_mtime" | "mfr_inode" | "mfr_links") {
                 self.writer.set_field_as(
                     OpType::FileModified,
                     uuid,
@@ -1506,7 +1506,7 @@ impl Apply<'_, '_> {
         for field in &stat {
             if matches!(
                 field.name.as_str(),
-                "mfr_permissions" | "mfr_uid" | "mfr_gid" | "mfr_mtime" | "mfr_inode"
+                "mfr_permissions" | "mfr_uid" | "mfr_gid" | "mfr_mtime" | "mfr_inode" | "mfr_links"
             ) {
                 self.writer.set_field_as(
                     OpType::FileModified,
@@ -1573,7 +1573,7 @@ pub(crate) fn refresh_from_disk(
 }
 
 /// Writes the *disappearance* of the conditional stat fields — today only
-/// `mfr_inode`, which a file carries while it has more than one name.
+/// `mfr_links`, which a file carries while it has more than one name.
 ///
 /// A stat field set is applied as "set these fields", never as "make the stored
 /// set equal to this", so a field that stops being produced would otherwise
@@ -1586,8 +1586,8 @@ pub(crate) fn clear_absent_conditional_stat_fields(
     uuid: Uuid,
     stat: &[Field],
 ) -> Result<()> {
-    if !stat.iter().any(|f| f.name == "mfr_inode") {
-        writer.clear_field_as(OpType::FileModified, uuid, "mfr_inode")?;
+    if !stat.iter().any(|f| f.name == "mfr_links") {
+        writer.clear_field_as(OpType::FileModified, uuid, "mfr_links")?;
     }
     Ok(())
 }

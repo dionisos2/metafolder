@@ -148,51 +148,57 @@ fn test_stat_fields_for_a_directory() {
     std::fs::remove_dir(dir).unwrap();
 }
 
-// ── Hard links (mfr_inode) ────────────────────────────────────────────────────
+// ── Identity (mfr_inode) and hard links (mfr_links) ─────────────────────────
 
 #[cfg(unix)]
-#[test]
-fn test_mfr_inode_absent_on_a_single_linked_file() {
-    // The field's *presence* is what marks a hard-linked file, so an ordinary
-    // file must carry none at all.
-    let path = temp_file(b"alone");
-    let fields = fs_meta::stat_fields(&path).unwrap();
-    assert!(
-        fields.iter().all(|f| f.name != "mfr_inode"),
-        "a file with one name must carry no mfr_inode"
-    );
-    std::fs::remove_file(path).unwrap();
+fn field_of(p: &std::path::Path, name: &str) -> Option<Value> {
+    fs_meta::stat_fields(p).unwrap().into_iter().find(|f| f.name == name).map(|f| f.value)
 }
 
 #[cfg(unix)]
 #[test]
-fn test_mfr_inode_present_and_shared_across_hard_links() {
+fn test_mfr_inode_on_every_entry_and_no_mfr_links_with_one_name() {
     use std::os::unix::fs::MetadataExt;
 
+    // The identity is what re-pairs a move (doc "Event semantics"): every
+    // entry carries it, a file, a directory or a symlink.
+    let dir = TempDir::new("inode_all");
+    let file = dir.join("file");
+    std::fs::write(&file, b"alone").unwrap();
+    let sub = dir.join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    let link = dir.join("link");
+    std::os::unix::fs::symlink("file", &link).unwrap();
+    for p in [&file, &sub, &link] {
+        let meta = std::fs::symlink_metadata(p).unwrap();
+        let expected = Value::String(format!("{}:{}", meta.dev(), meta.ino()));
+        assert_eq!(field_of(p, "mfr_inode"), Some(expected), "{p:?}");
+        // One name, or a directory (whose link count is its subdirectories'):
+        // no mark.
+        assert_eq!(field_of(p, "mfr_links"), None, "{p:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn test_mfr_links_counts_the_names_of_a_hard_linked_file() {
     let dir = TempDir::new("inode");
     let first = dir.join("first");
     let second = dir.join("second");
     std::fs::write(&first, b"shared bytes").unwrap();
     std::fs::hard_link(&first, &second).unwrap();
 
-    let inode_of = |p: &std::path::Path| {
-        fs_meta::stat_fields(p)
-            .unwrap()
-            .into_iter()
-            .find(|f| f.name == "mfr_inode")
-            .map(|f| f.value)
-    };
-
-    let meta = std::fs::symlink_metadata(&first).unwrap();
-    let expected = Value::String(format!("{}:{}", meta.dev(), meta.ino()));
     // Both names report the same identity — that is what lets the duplicate
-    // scan count them as one file.
-    assert_eq!(inode_of(&first), Some(expected.clone()));
-    assert_eq!(inode_of(&second), Some(expected));
+    // scan count them as one file — and the number of names.
+    assert_eq!(field_of(&first, "mfr_inode"), field_of(&second, "mfr_inode"));
+    assert_eq!(field_of(&first, "mfr_links"), Some(Value::Int(2)));
+    assert_eq!(field_of(&second, "mfr_links"), Some(Value::Int(2)));
 
-    // Drop one link: the survivor is an ordinary file again.
+    // Drop one link: the survivor is an ordinary file again, same identity.
+    let before = field_of(&first, "mfr_inode");
     std::fs::remove_file(&second).unwrap();
-    assert_eq!(inode_of(&first), None, "nlink back to 1 ⇒ no mfr_inode");
+    assert_eq!(field_of(&first, "mfr_links"), None, "nlink back to 1 ⇒ no mfr_links");
+    assert_eq!(field_of(&first, "mfr_inode"), before);
 }
 
 #[cfg(unix)]
@@ -203,10 +209,6 @@ fn test_mfr_inode_distinguishes_two_separate_files() {
     let b = dir.join("b");
     std::fs::write(&a, b"same bytes").unwrap();
     std::fs::write(&b, b"same bytes").unwrap();
-    // Identical content, distinct inodes — and with one name each, neither
-    // carries the field.
-    for p in [&a, &b] {
-        let fields = fs_meta::stat_fields(p).unwrap();
-        assert!(fields.iter().all(|f| f.name != "mfr_inode"));
-    }
+    // Identical content, distinct inodes.
+    assert_ne!(field_of(&a, "mfr_inode"), field_of(&b, "mfr_inode"));
 }

@@ -36,7 +36,7 @@ value; ctime cannot be set, and is always "now" at the last change.
 * ''It is redundant.'' Everything that moves it is already recorded, by name: the
   content (`mfr_mtime`, `mfr_size`, the hashes), the mode (`mfr_permissions`), the
   owner (`mfr_uid`, `mfr_gid`), the place (`mfr_path`), the hard links
-  (`mfr_inode`). ctime says that one of them changed, not which.
+  (`mfr_links`). ctime says that one of them changed, not which.
 * ''It survives nothing.'' A copy, a backup restored, a file synced from another
   repository gets a ctime of "now". Compared between two sides, it would report
   every copied file as changed — sync compares mtime, size and type instead

@@ -53,12 +53,14 @@ const trashed = () => invoked.filter((i) => i.cmd === 'trash_path').map((i) => i
 const statuses = () =>
   invoked.filter((i) => i.cmd === 'post_status').map((i) => i.args.text as string);
 
-const copy = (uuid: string, size: number, inode = false) => ({
+// Every file carries its identity; a hard-linked one also its number of names.
+const copy = (uuid: string, size: number, linked = false) => ({
   uuid,
   fields: [
     { name: 'mfr_duplicate_group', value: { type: 'ref', value: `g-${uuid}` } },
     { name: 'mfr_size', value: { type: 'int', value: size } },
-    ...(inode ? [{ name: 'mfr_inode', value: { type: 'string', value: '1:2' } }] : []),
+    { name: 'mfr_inode', value: { type: 'string', value: `1:${uuid}` } },
+    ...(linked ? [{ name: 'mfr_links', value: { type: 'int', value: 2 } }] : []),
   ],
 });
 

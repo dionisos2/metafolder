@@ -155,7 +155,7 @@ async function listCopies(
       `/repos/${repo}/query`,
       {
         query: victims,
-        select: [GROUP, "mfr_size", "mfr_inode"],
+        select: [GROUP, "mfr_size", "mfr_links"],
         limit: PAGE,
         ...(cursor ? { cursor } : {}),
       },
@@ -181,7 +181,7 @@ async function listCopies(
     if (rel === undefined) continue;
     groups.add(String(fieldOf(rec, GROUP)));
     // A name sharing its inode frees nothing once trashed.
-    if (fieldOf(rec, "mfr_inode") === undefined) reclaimable += Number(fieldOf(rec, "mfr_size") ?? 0);
+    if (fieldOf(rec, "mfr_links") === undefined) reclaimable += Number(fieldOf(rec, "mfr_size") ?? 0);
     copies.push({ rel, text: wireText(rel) ?? "" });
   }
   copies.sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
