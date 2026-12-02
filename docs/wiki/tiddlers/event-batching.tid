@@ -47,7 +47,7 @@ not revisited.
 
 !! The flush
 
-''Step 1 — rename correlation.'' A rename delivered as a separate `RenameFrom`/`RenameTo` pair is fused back by the inotify cookie both halves carry — looked up by cookie, not by scanning the batch backwards, which was quadratic on dropping a folder in from outside (its `RenameTo` halves never have a partner).
+''Step 1 — rename correlation.'' A rename delivered as a separate `RenameFrom`/`RenameTo` pair is fused back by the inotify cookie both halves carry — looked up by cookie, not by scanning the batch backwards, which was quadratic on dropping a folder in from outside (its `RenameTo` halves never have a partner). Windows gives no cookie: it names the old name and, right after, the new one, so the notify source gives such an adjacent pair a cookie of its own (negative, never one inotify could give) before translating it.
 
 ''Step 2 — compaction'', before any write:
 

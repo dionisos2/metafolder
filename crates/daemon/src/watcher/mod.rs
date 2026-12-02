@@ -583,6 +583,45 @@ fn relative(
     }
 }
 
+/// Gives the two halves of a rename a tracker when the backend gave none.
+/// Windows' `ReadDirectoryChangesW` names a rename as its old name and, right
+/// after, its new one — inotify links them by a cookie, Windows by being next
+/// to each other. Without a tracker the executor cannot fuse them, and a
+/// renamed file would be a removal and a creation: its metarecord lost.
+#[derive(Default)]
+pub(crate) struct UntrackedRenames {
+    /// Trackers handed out, counted down from `usize::MAX`: as the executor's
+    /// `i64` they are negative, where inotify's cookies (`u32`) are not.
+    given: usize,
+    /// The tracker of a `From` the previous event was, waiting for its `To`.
+    open: Option<usize>,
+}
+
+impl UntrackedRenames {
+    /// `event`, with a tracker if it is half of an untracked rename.
+    pub(crate) fn tag(&mut self, event: notify::Event) -> notify::Event {
+        use notify::event::{ModifyKind, RenameMode};
+        use notify::EventKind;
+        let open = self.open.take();
+        if event.attrs.tracker().is_some() {
+            return event;
+        }
+        match event.kind {
+            EventKind::Modify(ModifyKind::Name(RenameMode::From)) => {
+                let tracker = usize::MAX - self.given;
+                self.given = self.given.wrapping_add(1);
+                self.open = Some(tracker);
+                event.set_tracker(tracker)
+            }
+            EventKind::Modify(ModifyKind::Name(RenameMode::To)) => match open {
+                Some(tracker) => event.set_tracker(tracker),
+                None => event,
+            },
+            _ => event,
+        }
+    }
+}
+
 /// Translates one notify event into the internal [`FsEvent`] forms. Pure: no
 /// locks, no database, no watch calls — it runs on notify's event-loop thread.
 fn translate(
@@ -1063,6 +1102,37 @@ mod tests {
         let mut w = Writer::begin(&mut fx.conn, None).unwrap();
         w.create_metarecord(all).unwrap();
         w.commit().unwrap();
+    }
+
+    /// Windows names a rename as its old name then, right after, its new one,
+    /// with no tracker: the two get one of their own, as inotify's cookie, so
+    /// that the executor fuses them into one rename.
+    #[test]
+    fn test_an_untracked_rename_gets_one_tracker_for_its_two_halves() {
+        use notify::event::{CreateKind, ModifyKind, RenameMode};
+        use notify::{Event, EventKind};
+        let name = |mode| EventKind::Modify(ModifyKind::Name(mode));
+        let mut renames = super::UntrackedRenames::default();
+        let mut tag = |kind, path: &str| renames.tag(Event::new(kind).add_path(path.into()));
+
+        let from = tag(name(RenameMode::From), "/r/a").attrs.tracker();
+        let to = tag(name(RenameMode::To), "/r/b").attrs.tracker();
+        assert!(from.is_some());
+        assert_eq!(from, to);
+        // A tracker is never one inotify could give (a u32), once cast to the
+        // executor's i64.
+        assert!((from.unwrap() as i64) < 0);
+
+        // The next rename gets another.
+        let again = tag(name(RenameMode::From), "/r/b").attrs.tracker();
+        assert_ne!(again, from);
+        // A From the next event does not complete stays alone.
+        tag(EventKind::Create(CreateKind::Any), "/r/c");
+        assert_eq!(tag(name(RenameMode::To), "/r/d").attrs.tracker(), None);
+
+        // A tracker of the backend's own is kept.
+        let own = renames.tag(Event::new(name(RenameMode::From)).set_tracker(7));
+        assert_eq!(own.attrs.tracker(), Some(7));
     }
 
     #[test]

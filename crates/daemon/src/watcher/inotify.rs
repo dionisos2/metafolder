@@ -696,11 +696,13 @@ impl Source {
         let cb_root = root.clone();
         let cb_internal = internal_dir.clone();
         let cb_repo = repo.uuid();
+        let mut renames = crate::watcher::UntrackedRenames::default();
         let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
             // Runs on notify's event-loop thread: translate and hand off, never
             // block (see the module documentation).
             match res {
                 Ok(event) => {
+                    let event = renames.tag(event);
                     let events = crate::watcher::translate(&cb_root, &cb_internal, event);
                     if !events.is_empty() {
                         let _ = tx.send(events); // The ingest thread is gone: unloaded.
