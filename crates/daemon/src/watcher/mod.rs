@@ -4,11 +4,13 @@
 //! `.metafolder/internal/` (the daemon's own database writes) are skipped;
 //! names travel as their exact bytes (doc "Tree names").
 //!
-//! One pipeline, two *sources* behind it ([`Source`]; doc "Watch sources and regimes"): [`inotify`]
+//! One pipeline, three *sources* behind it ([`Source`]; doc "Watch sources and regimes"): [`inotify`]
 //! — the notify backend, one non-recursive
 //! watch per eligible directory, the *budget* regime — and [`fanotify`], the
 //! client of the fanotify broker covering the tree with one kernel
-//! registration per mount, the *coverage* regime (doc "The fanotify broker").
+//! registration per mount, the *coverage* regime (doc "The fanotify broker"),
+//! both Linux's; elsewhere [`tree`], notify registering the root recursively,
+//! the coverage regime too.
 //! Exactly one source is active per repository at a time; translation,
 //! buffering, compaction and the executor are shared and do not care which
 //! source produced an event.
@@ -35,6 +37,7 @@ use crate::state::RepoState;
 #[cfg(target_os = "linux")]
 pub mod fanotify;
 pub mod inotify;
+pub mod tree;
 
 pub use inotify::{budget_cap_for, kernel_watch_limit};
 
@@ -216,6 +219,24 @@ impl WatcherHandle {
 }
 
 pub fn start(repo: &Arc<RepoState>, pinger: ExecutorPinger) -> Result<WatcherHandle> {
+    start_on(repo, pinger, open_source)
+}
+
+/// [`start`] on the tree source ([`tree`]), whatever the platform would choose:
+/// it is the choice off Linux, and on Linux how the tree source is tested.
+pub fn start_tree(repo: &Arc<RepoState>, pinger: ExecutorPinger) -> Result<WatcherHandle> {
+    start_on(repo, pinger, |repo, tx| Ok((tree::Source::start(repo, tx)?, None)))
+}
+
+/// The source `open` gives, and the pipeline behind it.
+fn start_on(
+    repo: &Arc<RepoState>,
+    pinger: ExecutorPinger,
+    open: impl FnOnce(
+        &Arc<RepoState>,
+        std::sync::mpsc::Sender<Vec<(FsEvent, Option<i64>)>>,
+    ) -> Result<(Arc<dyn Source>, Option<String>)>,
+) -> Result<WatcherHandle> {
     let root = repo.config.root.clone();
     let internal_dir = repo.untracked();
 
@@ -223,7 +244,7 @@ pub fn start(repo: &Arc<RepoState>, pinger: ExecutorPinger) -> Result<WatcherHan
     // and the coverage maintenance for new directories. It ends when the sender
     // dies with the source (repository unloaded).
     let (tx, rx) = std::sync::mpsc::channel::<Vec<(FsEvent, Option<i64>)>>();
-    let (source, fallback) = open_source(repo, tx)?;
+    let (source, fallback) = open(repo, tx)?;
 
     // Weaks: neither the ingest thread nor the callback may keep the repository
     // (and its exclusive lock) or the source alive.
@@ -293,14 +314,15 @@ fn open_source(
     }
 }
 
-/// fanotify is Linux's: elsewhere the notify source is the only one, and not a
-/// fallback worth a warning (doc "Platform").
+/// fanotify is Linux's: elsewhere the tree source is the only one — the
+/// system's own recursive registration (ReadDirectoryChangesW, FSEvents), with
+/// no budget to manage — and not a fallback worth a warning (doc "Platform").
 #[cfg(not(target_os = "linux"))]
 fn open_source(
     repo: &Arc<RepoState>,
     tx: std::sync::mpsc::Sender<Vec<(FsEvent, Option<i64>)>>,
 ) -> Result<(Arc<dyn Source>, Option<String>)> {
-    Ok((inotify::Source::start(repo, tx)?, Some("the fanotify broker is Linux's".into())))
+    Ok((tree::Source::start(repo, tx)?, Some("the fanotify broker is Linux's".into())))
 }
 
 // ── Watch check (doc "Checking whether a path is watched") ───────────────────────────

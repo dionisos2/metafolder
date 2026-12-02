@@ -45,8 +45,10 @@ one is kept; a video's is checked on Windows.
 - LMDB on Windows sizes the data file to the whole map at once;
 - the repository lock (=flock= → =LockFileEx=, doc "The repository lock"),
   the free-space probe (=statvfs= → =GetDiskFreeSpaceEx=);
-- the watcher: the =notify= source only (=ReadDirectoryChangesW=), no
-  broker.
+- the watcher: built — the tree source, =notify= registering the root
+  recursively (=ReadDirectoryChangesW=), coverage regime, no budget, and a
+  rename's two halves paired (doc "Watch sources and regimes"); a volume
+  mounted in a folder beneath the root is not followed.
 
 Testing needs Windows: =.github/workflows/windows.yml= runs the workspace's
 tests on a =windows-latest= runner, run by hand (agreed 2 December 2026:

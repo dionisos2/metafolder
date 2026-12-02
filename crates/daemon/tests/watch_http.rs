@@ -588,6 +588,7 @@ async fn watch_activity_validates_its_input() {
 // give up. A share of 0 floors the budget at one watch: the root takes it, and
 // its sub-directories are the frontier. Neither is tracked yet, so the
 // mark has to create their metarecords too.
+#[cfg(target_os = "linux")] // the budget is inotify's; elsewhere the tree source has none
 #[tokio::test]
 async fn an_exhausted_watch_budget_marks_the_subtrees_it_left_out() {
     let settings = metafolder_daemon::daemon_config::DaemonSettings {

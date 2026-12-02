@@ -33,7 +33,8 @@ impl Regime {
     /// What `GET /repos/:repo/watch` reports as `backend` under this regime.
     pub fn backend(self) -> &'static str {
         match self {
-            Regime::Inotify => "inotify",
+            // The notify source: inotify here, the tree source elsewhere.
+            Regime::Inotify => metafolder_daemon::watcher::inotify::platform_backend_name(),
             Regime::Fanotify | Regime::Simulated => "fanotify",
         }
     }

@@ -1,15 +1,16 @@
 title: Watch sources and regimes
 tags: Watcher
 kind: reference
-summary: The budget regime places one inotify watch per eligible directory; the coverage regime (fanotify) covers whole filesystems — the rest of the pipeline is the same.
+summary: The budget regime places one inotify watch per eligible directory; the coverage regime (fanotify, or the tree source off Linux) covers the whole tree — the rest of the pipeline is the same.
 
 Two regimes, by how a source covers a tree:
 
-* ''Budget'' — the `notify` source: inotify on Linux, one registration per directory. A watch set is computed, placed and maintained; the supply is finite ([[The watch budget]]). It runs on every platform (on macOS and Windows too, placing one registration per directory, the budget being inert where no limit is readable).
+* ''Budget'' — the `notify` source on Linux: inotify, one registration per directory. A watch set is computed, placed and maintained; the supply is finite ([[The watch budget]]). Linux only: the budget is inotify's.
 * ''Coverage'' — the fanotify source, through a privileged broker ([[The fanotify broker]]): one ''filesystem'' mark per filesystem the tree spans — the root's and each mounted beneath it, followed as drives come and go. Nothing to place, nothing to run out of.
+* ''Coverage'' too — the ''tree source'', off Linux: `notify` registering the root ''recursively'', which `ReadDirectoryChangesW` (Windows) and FSEvents (macOS) do natively with one registration for the whole tree. Nothing to place, no budget; `mfr_watch_exceeded` is honoured by the event filter, as under fanotify. A volume mounted in a folder beneath the root is not followed. On Linux `notify` emulates it with inotify, which is how `tests/watch_tree.rs` tests it there; it is never chosen there.
 
-One source is active per repository — fanotify when `[settings] watchd-socket` answers
-at load, the `notify` backend otherwise, never both over the same directory (every change
+One source is active per repository — on Linux fanotify when `[settings] watchd-socket` answers
+at load, the `notify` backend otherwise, and elsewhere the tree source — never both over the same directory (every change
 would be recorded twice). The one exception keeps that rule: a filesystem mounted beneath
 the root that the broker cannot mark (FUSE, gocryptfs) is watched with inotify inside it
 only ([[Uncovered mounts]]). A socket path where nothing listens is how to stay on inotify on purpose.

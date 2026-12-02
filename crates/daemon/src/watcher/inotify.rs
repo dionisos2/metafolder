@@ -24,6 +24,10 @@
 //! site). The callback therefore only translates the event and hands it to the
 //! ingest thread ([`crate::watcher::start`]), which does the database and watch
 //! work.
+//!
+//! Off Linux this source is not used — the tree source ([`super::tree`]) is —
+//! but for what the two share: [`notify_watcher`] and the backend's name.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -683,9 +687,6 @@ impl Source {
         tx: std::sync::mpsc::Sender<Vec<(FsEvent, Option<i64>)>>,
         within: Option<Vec<PathBuf>>,
     ) -> Result<Arc<Self>> {
-        let root = repo.config.root.clone();
-        let internal_dir = repo.untracked();
-
         let inner = Arc::new(Source {
             watcher: Mutex::new(None),
             watched: Mutex::new(HashSet::new()),
@@ -693,32 +694,38 @@ impl Source {
             repo: repo.uuid(),
         });
 
-        let cb_root = root.clone();
-        let cb_internal = internal_dir.clone();
-        let cb_repo = repo.uuid();
-        let mut renames = crate::watcher::UntrackedRenames::default();
-        let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            // Runs on notify's event-loop thread: translate and hand off, never
-            // block (see the module documentation).
-            match res {
-                Ok(event) => {
-                    let event = renames.tag(event);
-                    let events = crate::watcher::translate(&cb_root, &cb_internal, event);
-                    if !events.is_empty() {
-                        let _ = tx.send(events); // The ingest thread is gone: unloaded.
-                    }
-                }
-                Err(err) => crate::diagnostics::error_for(
-                    "watcher",
-                    format!("backend error: {err}"),
-                    cb_repo,
-                ),
-            }
-        })
-        .context("Failed to create the filesystem watcher")?;
-        *inner.watcher.lock_recover() = Some(watcher);
+        *inner.watcher.lock_recover() = Some(notify_watcher(repo, tx)?);
         Ok(inner)
     }
+}
+
+/// A notify watcher handing `repo`'s translated events to `tx`, watching
+/// nothing yet. Shared by this source and the tree source.
+pub(crate) fn notify_watcher(
+    repo: &Arc<RepoState>,
+    tx: std::sync::mpsc::Sender<Vec<(FsEvent, Option<i64>)>>,
+) -> Result<notify::RecommendedWatcher> {
+    let cb_root = repo.config.root.clone();
+    let cb_internal = repo.untracked();
+    let cb_repo = repo.uuid();
+    let mut renames = crate::watcher::UntrackedRenames::default();
+    notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        // Runs on notify's event-loop thread: translate and hand off, never
+        // block (see the module documentation).
+        match res {
+            Ok(event) => {
+                let event = renames.tag(event);
+                let events = crate::watcher::translate(&cb_root, &cb_internal, event);
+                if !events.is_empty() {
+                    let _ = tx.send(events); // The ingest thread is gone: unloaded.
+                }
+            }
+            Err(err) => {
+                crate::diagnostics::error_for("watcher", format!("backend error: {err}"), cb_repo)
+            }
+        }
+    })
+    .context("Failed to create the filesystem watcher")
 }
 
 impl crate::watcher::Source for Source {
