@@ -21,6 +21,10 @@ every shipped default in place. `main` is checked out for the repository's whole
 life, and is the only branch the programs read. Your edits — by hand, or through
 the GUI's keybinding editor — are ordinary working-tree changes on it.
 
+Each repository sets its own `core.autocrlf = false`, at creation and at every update
+or pull: its files are the bytes metafolder wrote, and a global setting that turns LF
+into CRLF on checkout — git's default on Windows — must not rewrite them.
+
 The same reasoning removed the embedded fallbacks ([[No runtime fallback]]):
 a program that silently used its own copy would ignore a deliberate deletion, and
 keep two versions of the truth.

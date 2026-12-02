@@ -346,6 +346,18 @@ fn signature() -> Result<git2::Signature<'static>, String> {
     git2::Signature::now("metafolder-sync-config", "sync-config@metafolder.local").map_err(gerr)
 }
 
+/// The files of a configuration repository are the bytes metafolder wrote:
+/// its own `core.autocrlf = false` outranks a global setting that would turn
+/// LF into CRLF on checkout (git's default on Windows).
+fn keep_line_endings(repo: &git2::Repository) -> Result<(), String> {
+    let mut local =
+        repo.config().map_err(gerr)?.open_level(git2::ConfigLevel::Local).map_err(gerr)?;
+    if local.get_bool("core.autocrlf").ok() != Some(false) {
+        local.set_bool("core.autocrlf", false).map_err(gerr)?;
+    }
+    Ok(())
+}
+
 fn forced_checkout() -> git2::build::CheckoutBuilder<'static> {
     let mut co = git2::build::CheckoutBuilder::new();
     co.force();
@@ -361,6 +373,7 @@ pub(crate) fn init(
     std::fs::create_dir_all(config_dir)
         .map_err(|e| format!("cannot create {}: {e}", config_dir.display()))?;
     let repo = git2::Repository::init(config_dir).map_err(gerr)?;
+    keep_line_endings(&repo)?;
     let tree_oid = build_tree(&repo, files)?;
     let tree = repo.find_tree(tree_oid).map_err(gerr)?;
     let sig = signature()?;
@@ -381,6 +394,7 @@ pub(crate) fn update(
     files: &BTreeMap<PathBuf, Vec<u8>>,
 ) -> Result<SyncOutcome, String> {
     let repo = git2::Repository::open(config_dir).map_err(gerr)?;
+    keep_line_endings(&repo)?;
     refuse_unless_on_main(&repo, config_dir)?;
 
     let new_default_tree = build_tree(&repo, files)?;
@@ -510,6 +524,7 @@ pub(crate) fn pull(config_dir: &Path, from_dir: &Path) -> Result<SyncOutcome, St
         ));
     }
     let repo = git2::Repository::open(config_dir).map_err(gerr)?;
+    keep_line_endings(&repo)?;
     refuse_unless_on_main(&repo, config_dir)?;
 
     let from_url =
@@ -1134,6 +1149,36 @@ vars.target-new = "n"
     fn the_installed_defaults_are_beside_the_binary() {
         let exe = Path::new("/opt/mf/bin/metafolder-sync-config");
         assert_eq!(installed_defaults(exe), PathBuf::from("/opt/mf/share/metafolder/defaults"));
+    }
+
+    /// The repository's files are the bytes metafolder wrote: a machine whose
+    /// git turns LF into CRLF on checkout (`core.autocrlf`, the Windows
+    /// default) must not rewrite them. The repository's own setting says so,
+    /// and it outranks the user's global one.
+    #[test]
+    fn the_configuration_repository_keeps_its_line_endings() {
+        let area = scratch();
+        let (source, config) = (area.join("src"), area.join("cfg"));
+        make_source(&source, &[("gui/style.css", "a\nb\n")]);
+        sync(&source, &config).unwrap();
+        let local = |config: &Path| {
+            let repo = git2::Repository::open(config).unwrap();
+            let local = repo.config().unwrap().open_level(git2::ConfigLevel::Local).unwrap();
+            local.get_bool("core.autocrlf").ok()
+        };
+        assert_eq!(local(&config), Some(false));
+
+        // A repository an older version made gets it at the next update.
+        let repo = git2::Repository::open(&config).unwrap();
+        repo.config()
+            .unwrap()
+            .open_level(git2::ConfigLevel::Local)
+            .unwrap()
+            .remove("core.autocrlf")
+            .unwrap();
+        make_source(&source, &[("gui/style.css", "a\nb\nc\n")]);
+        sync(&source, &config).unwrap();
+        assert_eq!(local(&config), Some(false));
     }
 
     #[test]
