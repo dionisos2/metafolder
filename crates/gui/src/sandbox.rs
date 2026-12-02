@@ -935,6 +935,7 @@ mod tests {
         assert_eq!(status, WebProcess::NotFound);
     }
 
+    #[cfg(target_os = "linux")] // the process table is /proc
     #[test]
     fn test_proc_table_sees_this_process_with_its_real_parent() {
         let processes = proc_table();

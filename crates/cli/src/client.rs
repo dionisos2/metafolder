@@ -251,14 +251,38 @@ pub(crate) mod tests {
     use std::io::{Read, Write};
 
     /// Answers one request on a loopback port with `status` and `body`.
+    /// Reads a whole request — head, then the body its content-length says:
+    /// Windows answers a socket closed on unread bytes with a reset, which
+    /// loses the response the client has not read yet.
+    fn read_request(stream: &mut std::net::TcpStream) -> Vec<u8> {
+        let mut request = Vec::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            let text = String::from_utf8_lossy(&request).to_ascii_lowercase();
+            if let Some(end) = text.find("\r\n\r\n") {
+                let length = text[..end]
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:"))
+                    .and_then(|n| n.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                if request.len() >= end + 4 + length {
+                    return request;
+                }
+            }
+            match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => return request,
+                Ok(n) => request.extend_from_slice(&chunk[..n]),
+            }
+        }
+    }
+
     pub(crate) fn serve_once(status: &str, body: String) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let status = status.to_string();
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let mut request = [0u8; 4096];
-            let _ = stream.read(&mut request);
+            read_request(&mut stream);
             let head = format!(
                 "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
                 body.len()
@@ -301,9 +325,8 @@ pub(crate) mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let mut request = [0u8; 4096];
-            let n = stream.read(&mut request).unwrap_or(0);
-            let _ = tx.send(String::from_utf8_lossy(&request[..n]).to_ascii_lowercase());
+            let request = read_request(&mut stream);
+            let _ = tx.send(String::from_utf8_lossy(&request).to_ascii_lowercase());
             let body = "{}";
             let head = format!(
                 "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",

@@ -260,7 +260,8 @@ mod tests {
     #[test]
     fn test_write_and_read_roundtrip() {
         let dir = temp_dir();
-        let root = PathBuf::from("/some/root");
+        // Absolute on this platform (`C:` in front on Windows).
+        let root = PathBuf::from(if cfg!(windows) { "C:/some/root" } else { "/some/root" });
         let config = RepoConfig::new(root.clone(), "music".to_string());
         let uuid = config.repo_uuid;
 

@@ -295,6 +295,7 @@ async fn test_fsraw_serves_a_file_whose_name_contains_an_ampersand() {
     assert_eq!(body, b"0123456789");
 }
 
+#[cfg(unix)]
 /// JavaScript's `encodeURIComponent`: everything but the unreserved set is
 /// percent-encoded. The shipped panels build every `?path=` this way, so a test
 /// URL must be built the same way to exercise the real contract.
@@ -310,6 +311,7 @@ fn encode_uri_component(input: &str) -> String {
     out
 }
 
+#[cfg(unix)] // those names are not allowed on Windows
 #[tokio::test]
 async fn test_fsraw_serves_files_with_hostile_names() {
     // Every character a POSIX file name may hold but a URL, a query string or a

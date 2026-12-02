@@ -177,7 +177,10 @@ fn test_the_case_probe_asks_the_root_filesystem_not_the_metafolder_one() {
     let root = temp_dir("probe_root");
     let meta = temp_dir("probe_meta");
     std::fs::write(root.join("Photo.jpg"), b"x").unwrap();
-    std::fs::hard_link(root.join("Photo.jpg"), root.join("pHOTO.JPG")).unwrap();
+    // Already so on a case-insensitive filesystem (Windows, macOS).
+    if !root.join("pHOTO.JPG").exists() {
+        std::fs::hard_link(root.join("Photo.jpg"), root.join("pHOTO.JPG")).unwrap();
+    }
 
     common::seed_config_at(&meta.join("meta"));
     let opened = repo::init_repository(&root, Some(&meta.join("meta")), None, false).unwrap();

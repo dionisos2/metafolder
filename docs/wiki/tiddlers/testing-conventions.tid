@@ -71,6 +71,12 @@ a test remove its directory by hand at its end: on Windows a file still open —
 store of a repository the test's daemon holds — cannot be deleted, and the removal
 fails the test, where the guard's best-effort one does not.
 
+The tests run on Windows too ([[Platform]]). A test of something only Unix or Linux
+has — holding a repository in memory, `/proc`, inotify, hard links' identity, the
+persistent shell — carries `#[cfg(unix)]` or `#[cfg(target_os = "linux")]` with its
+reason on the same line. A path a test calls absolute is one on every platform
+(`C:` in front on Windows); a message's path is compared as `Path::join` writes it.
+
 The guard must stay bound for as long as the directory is used:
 
 * `let (repo, _root) = init_repo(…)` keeps it; `let (repo, _) = …` drops it on the spot;

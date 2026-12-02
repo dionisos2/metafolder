@@ -686,6 +686,7 @@ fn a_group_left_with_one_member_is_dissolved_at_once() {
     );
 }
 
+#[cfg(unix)] // a file's identity off Unix is not built (roadmap)
 #[test]
 fn losing_one_of_two_hard_linked_names_frees_nothing_more() {
     // The count drops with the name, but the bytes were already counted once

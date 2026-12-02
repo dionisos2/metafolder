@@ -4,7 +4,9 @@
 //! This is its own test binary on purpose: it asserts on the *process-wide*
 //! number of inotify watches, which every other watcher in the same binary
 //! would perturb. Cargo runs each integration test in its own process, so
-//! alone here the count belongs to this repository's watcher only.
+//! alone here the count belongs to this repository's watcher only. inotify is
+//! Linux's: elsewhere there is nothing to count.
+#![cfg(target_os = "linux")]
 
 use std::time::Duration;
 

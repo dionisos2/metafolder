@@ -548,7 +548,8 @@ mod tests {
         std::fs::create_dir_all(dir.0.join("list")).unwrap();
         std::fs::write(dir.0.join("list/saved.json"), r#"{"layuot": ["x"]}"#).unwrap();
         let error = declarations(&dir.0).unwrap_err();
-        assert!(error.contains("list/saved.json"), "{error}");
+        let file = std::path::Path::new("list").join("saved.json");
+        assert!(error.contains(&file.display().to_string()), "{error}");
     }
 
     #[test]

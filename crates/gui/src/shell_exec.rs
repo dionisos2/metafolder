@@ -493,6 +493,7 @@ mod tests {
     use crate::state::layout::SlotId;
     use crate::state::workspace::ShellLine;
     use serde_json::json;
+    #[cfg(unix)]
     use std::time::Duration;
 
     fn gui() -> Arc<GuiState> {
@@ -629,6 +630,7 @@ mod tests {
         dir
     }
 
+    #[cfg(unix)]
     fn stdout(gui: &GuiState) -> Vec<String> {
         let log = gui.shell_log("ws-1").unwrap();
         log.into_iter().filter(|e| e.kind == ShellLine::Stdout).map(|e| e.text).collect()
@@ -662,6 +664,7 @@ mod tests {
 
     /// A line runs where the selection is, and a `cd` carries over to the
     /// next line — until the selection changes.
+    #[cfg(unix)] // the persistent shell is a Unix bash: paths and process groups
     #[tokio::test]
     async fn test_a_cd_carries_over_to_the_next_line() {
         let dir = scratch("cd");
@@ -677,6 +680,7 @@ mod tests {
     }
 
     /// The `cd` takes nothing from the line's exit status.
+    #[cfg(unix)] // the persistent shell is a Unix bash: paths and process groups
     #[tokio::test]
     async fn test_a_failing_line_still_records_its_cd() {
         let dir = scratch("fail");
@@ -704,6 +708,7 @@ mod tests {
         assert!(run_to_completion(gui, "ws-99".into(), "echo hi".into()).await.is_err());
     }
 
+    #[cfg(unix)] // the persistent shell is a Unix bash: paths and process groups
     #[tokio::test]
     async fn test_stop_script_kills_the_run_and_its_children() {
         // Shift+Escape during a question must actually end the script (doc
@@ -764,6 +769,7 @@ mod tests {
         assert!(!stop_script(&gui, &task_id, Stop::Terminate));
     }
 
+    #[cfg(unix)]
     /// Runs `command_line` and returns its run id once it has a pid to signal.
     async fn started(
         gui: &Arc<GuiState>,
@@ -789,6 +795,7 @@ mod tests {
         panic!("the run should be registered with a pid");
     }
 
+    #[cfg(unix)] // the persistent shell is a Unix bash: paths and process groups
     #[tokio::test]
     async fn test_a_script_that_ignores_the_stop_is_ended_by_the_kill() {
         // Stopping asks (SIGTERM) and nothing more: a script may trap it to

@@ -20,6 +20,10 @@ fn a_path_outside_any_repository_goes_to_the_desktop_trash() {
 
     assert_eq!(name, "notes.txt");
     assert!(!file.exists(), "the file left its folder");
+    // The freedesktop.org trash; Windows has its recycle bin, macOS its Trash.
+    if cfg!(not(all(unix, not(target_os = "macos")))) {
+        return;
+    }
     let trash = data.join("Trash");
     assert_eq!(std::fs::read(trash.join("files/notes.txt")).unwrap(), b"x");
     let info = std::fs::read_to_string(trash.join("info/notes.txt.trashinfo")).unwrap();

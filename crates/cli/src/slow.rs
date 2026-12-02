@@ -212,6 +212,7 @@ mod tests {
 
     /// The offset is the one the C library gives (`date`), summer time
     /// included: a winter and a summer instant, in a zone that has both.
+    #[cfg(unix)] // zones by IANA name in TZ, and date(1)
     #[test]
     fn test_the_local_offset_is_the_c_librarys() {
         let date_offset = |at_secs: i64, tz: &str| {

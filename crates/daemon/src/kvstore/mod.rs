@@ -2140,15 +2140,7 @@ impl KvStore {
         old.prepare_for_closing().wait();
         let renamed = std::fs::rename(copy.join("data.mdb"), &file)
             .with_context(|| format!("move the compacted copy to {}", file.display()))
-            .and_then(|()| {
-                // The rename made durable. Windows opens no directory as a
-                // file, and NTFS journals the rename itself.
-                #[cfg(unix)]
-                std::fs::File::open(&self.dir)
-                    .and_then(|d| d.sync_all())
-                    .with_context(|| format!("sync {}", self.dir.display()))?;
-                Ok(())
-            });
+            .and_then(|()| sync_dir(&self.dir));
         // Opened again whether the rename was made or not: the file is one
         // store or the other.
         let reopened = open_env(&self.dir, map_size, self.durable)
@@ -3168,6 +3160,18 @@ impl WriteTxn for KvTxn<'_> {
     }
 }
 
+/// Makes a rename in `dir` durable. Windows opens no directory as a file, and
+/// NTFS journals the rename itself.
+fn sync_dir(dir: &Path) -> Result<()> {
+    #[cfg(unix)]
+    std::fs::File::open(dir)
+        .and_then(|d| d.sync_all())
+        .with_context(|| format!("sync {}", dir.display()))?;
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
+}
+
 #[cfg(test)]
 mod map_tests {
     use super::{map_to_grant, page_multiple, ROOM_CAP};
@@ -3208,7 +3212,8 @@ mod map_tests {
     }
 }
 
-#[cfg(test)]
+// Holding a repository in memory needs a tmpfs.
+#[cfg(all(test, unix))]
 mod memory_tests {
     use super::{memory, test_store, Env, Tables, TestDir, WithoutTls};
     use crate::store::{Begin, Rows};

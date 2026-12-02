@@ -524,6 +524,7 @@ async fn load_in_memory(app: &Router, root: &std::path::Path, repo: &str) -> Val
     panic!("the load did not end");
 }
 
+#[cfg(unix)] // holding a repository in memory needs a tmpfs
 #[tokio::test]
 async fn a_repository_loaded_in_memory_says_what_it_holds() {
     // doc "Holding a repository in memory": the store is copied into RAM at
@@ -644,6 +645,7 @@ async fn set_memory(app: &Router, repo: &str, on: bool) -> (StatusCode, Value) {
     post(app, &format!("/repos/{repo}/memory"), serde_json::json!({ "in_memory": on })).await
 }
 
+#[cfg(unix)] // holding a repository in memory needs a tmpfs
 #[tokio::test]
 async fn a_loaded_repository_is_held_in_memory_and_let_go_without_unloading() {
     // doc "Holding a repository in memory": the switch reads the store in (or

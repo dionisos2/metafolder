@@ -68,8 +68,10 @@ mod tests {
 
     #[test]
     fn absolute_xdg_config_home_wins() {
-        let root = config_root_from(Some(OsStr::new("/x/cfg")), Some(OsStr::new("/home/u")));
-        assert_eq!(root, Some(PathBuf::from("/x/cfg/metafolder")));
+        // Absolute on this platform (`C:` in front on Windows).
+        let xdg = PathBuf::from(if cfg!(windows) { "C:/x/cfg" } else { "/x/cfg" });
+        let root = config_root_from(Some(xdg.as_os_str()), Some(OsStr::new("/home/u")));
+        assert_eq!(root, Some(xdg.join("metafolder")));
     }
 
     #[test]
