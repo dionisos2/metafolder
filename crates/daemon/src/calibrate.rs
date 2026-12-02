@@ -186,7 +186,12 @@ impl Scratch {
     /// the calibration reads warm (doc "Platform").
     fn go_cold(&mut self) -> Result<()> {
         self.store = None;
-        let data = std::fs::File::open(self.dir.join("data.mdb")).context("open the store")?;
+        // Opened for writing: Windows flushes only a file it may write.
+        let data = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(self.dir.join("data.mdb"))
+            .context("open the store")?;
         data.sync_all().context("sync the store")?;
         #[cfg(target_os = "linux")]
         rustix::fs::fadvise(&data, 0, None, rustix::fs::Advice::DontNeed)

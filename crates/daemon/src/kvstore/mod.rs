@@ -2141,9 +2141,13 @@ impl KvStore {
         let renamed = std::fs::rename(copy.join("data.mdb"), &file)
             .with_context(|| format!("move the compacted copy to {}", file.display()))
             .and_then(|()| {
+                // The rename made durable. Windows opens no directory as a
+                // file, and NTFS journals the rename itself.
+                #[cfg(unix)]
                 std::fs::File::open(&self.dir)
                     .and_then(|d| d.sync_all())
-                    .with_context(|| format!("sync {}", self.dir.display()))
+                    .with_context(|| format!("sync {}", self.dir.display()))?;
+                Ok(())
             });
         // Opened again whether the rename was made or not: the file is one
         // store or the other.

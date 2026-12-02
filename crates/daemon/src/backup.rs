@@ -107,20 +107,22 @@ pub fn finish_backup(copied: Copied) -> Result<BackupInfo> {
     let name = dest.file_name().context("a backup needs a directory name")?.to_string_lossy();
     let parent = dest.parent().context("a backup needs a parent directory")?;
 
-    let metarecords = {
+    let (problems, metarecords) = {
         let copy = crate::repo::open_store(&temp.join(KV_DIR)).context("open the backup")?;
         let problems = copy.check().context("check the backup")?;
-        if !problems.is_empty() {
-            remove(&temp)?;
-            bail!(
-                "the backup does not check clean — the store may be damaged; the previous backup \
-                 is kept ({} problem(s), first: {})",
-                problems.len(),
-                problems[0]
-            );
-        }
-        copy.metarecord_count()?
+        let count = if problems.is_empty() { copy.metarecord_count()? } else { 0 };
+        (problems, count)
     };
+    // Only once the copy is closed: Windows removes no file still open.
+    if !problems.is_empty() {
+        remove(&temp)?;
+        bail!(
+            "the backup does not check clean — the store may be damaged; the previous backup is \
+             kept ({} problem(s), first: {})",
+            problems.len(),
+            problems[0]
+        );
+    }
     let info = BackupInfo {
         path: dest.to_path_buf(),
         created_at_ms: metafolder_core::date::now_ms(),
