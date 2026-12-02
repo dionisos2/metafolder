@@ -38,12 +38,28 @@ jobs:
       # rustup installs the toolchain rust-toolchain.toml pins on first use.
       - run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
+      # Through run-tests.sh (Git Bash), for its totals and the names of the
+      # tests that failed; the output is kept for scripts/dev/windows-ci.sh.
       - name: cargo test
-        run: cargo test --workspace --exclude metafolder-bench --no-fail-fast
+        shell: bash
+        run: |
+          mkdir -p ci-out
+          scripts/dev/run-tests.sh --no-timing --exclude metafolder-bench --no-fail-fast 2>&1 \
+            | tee ci-out/tests.log
+          exit "${PIPESTATUS[0]}"
       # What the build took, to keep an eye on the 14 GB.
       - name: disk used
         if: always()
         shell: pwsh
         run: |
-          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free -AutoSize
-          "target: {0:N1} GB" -f ((Get-ChildItem target -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1GB)
+          New-Item -ItemType Directory -Force ci-out | Out-Null
+          & {
+            Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free -AutoSize
+            "target: {0:N1} GB" -f ((Get-ChildItem target -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1GB)
+          } | Tee-Object -FilePath ci-out/disk.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-ci
+          path: ci-out/
+          retention-days: 7

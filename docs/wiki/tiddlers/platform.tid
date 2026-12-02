@@ -33,7 +33,12 @@ And the GUI, off Linux: ''no decoder helper'' — the web view decodes, draws th
 A CI runs the workspace's tests on Windows: `.github/workflows/windows.yml`, on a
 `windows-latest` runner of GitHub Actions, run by hand (the repository's Actions tab,
 or `gh workflow run windows`). Every crate but the bench is tested; what fails there is what must be
-adapted, not only compiled (`roadmap.org`).
+adapted, not only compiled (`roadmap.org`). `scripts/dev/windows-ci.sh`, run where `gh` is
+logged in (the host, not the container), starts a run of the pushed `main`, waits for it
+and brings its output into `target/windows-ci/<run id>/` — the tests' totals and failures
+(`tests.log`, from `run-tests.sh`), the disk used, the failed steps — with `latest`
+pointing at it; `--last` fetches the newest run without starting one. The runner has
+14 GB of disk: the build keeps no incremental state nor debug info.
 
 Where the code does branch per platform, both branches are kept honest — the stat
 fields that exist only on Unix ([[File metadata fields]]), the token directory
