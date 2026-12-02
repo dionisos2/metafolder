@@ -39,6 +39,11 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 # memory is copied to: safe wrappers.
 rustix = { version = "1", features = ["fs", "param", "process"] }
 
+# A file's identity and link count, which std does not give on Windows (doc
+# "mfr_inode").
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
 # The broker's protocol and its mount watch: fanotify is Linux's (doc "Platform").
 [target.'cfg(target_os = "linux")'.dependencies]
 metafolder-watchd = { path = "../watchd" }

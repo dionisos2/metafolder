@@ -32,7 +32,7 @@ within one filesystem, and a repository can span several.
 
 Within a group, members sharing one `mfr_inode` are one file under several
 names, so the space a group wastes is counted over distinct inodes, a member
-without `mfr_inode` (Windows, or a record a reconcile has not refreshed yet)
+without `mfr_inode` (on FAT or exFAT, or a record a reconcile has not refreshed yet)
 counting as its own:
 
 ```

@@ -78,30 +78,193 @@ pub fn stat_fields(path: &Path) -> Result<Vec<Field>> {
         ));
         fields.push(Field::new("mfr_uid", Value::Int(meta.uid() as i64)));
         fields.push(Field::new("mfr_gid", Value::Int(meta.gid() as i64)));
-        // `mfr_inode` is the entry's identity, which a rename or a move within
-        // its filesystem keeps: the watcher re-pairs a move delivered in two
-        // unrelated halves with it (doc "Event semantics"). The device is part
-        // of the value because an inode number is unique only within one
-        // filesystem, and a repository may span several. Everything it needs
-        // is already in the `stat` above, so it costs no syscall.
-        fields
-            .push(Field::new("mfr_inode", Value::String(format!("{}:{}", meta.dev(), meta.ino()))));
+    }
+    // `mfr_inode` is the entry's identity, which a rename or a move within its
+    // filesystem keeps: the watcher re-pairs a move delivered in two unrelated
+    // halves with it (doc "Event semantics"). Absent where the filesystem keeps
+    // no stable one — FAT and exFAT number a file by where its directory entry
+    // lies — since an identity a move changes would split a move it should
+    // pair.
+    if let Some((identity, links)) = identity_of(path, &meta) {
+        fields.push(Field::new("mfr_inode", Value::String(identity)));
         // `mfr_links` marks a *hard-linked* file by its presence alone (the
         // `mfr_mount` convention), so it is written only when there is more
         // than one name for the bytes — nothing at all for the overwhelming
         // majority of files (doc "What counts as a duplicate"). Never on a
         // directory, whose link count is its subdirectories'.
-        if !file_type.is_dir() && meta.nlink() > 1 {
-            fields.push(Field::new("mfr_links", Value::Int(meta.nlink() as i64)));
+        if !file_type.is_dir() && links > 1 {
+            fields.push(Field::new("mfr_links", Value::Int(links as i64)));
         }
     }
     Ok(fields)
+}
+
+/// The entry's identity and its number of names, from the `stat` already
+/// made: `<dev>:<ino>`, no extra call — but for the filesystem's type, asked
+/// once per device.
+#[cfg(unix)]
+fn identity_of(path: &Path, meta: &std::fs::Metadata) -> Option<(String, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    if !stable_device(path, meta) {
+        return None;
+    }
+    Some((format!("{}:{}", meta.dev(), meta.ino()), meta.nlink()))
+}
+
+/// Whether the filesystem holding `path` keeps an entry's number across a
+/// move, asked once per device.
+#[cfg(target_os = "linux")]
+fn stable_device(path: &Path, meta: &std::fs::Metadata) -> bool {
+    use std::collections::HashMap;
+    use std::os::unix::fs::MetadataExt;
+    use std::sync::{Mutex, OnceLock};
+    static STABLE: OnceLock<Mutex<HashMap<u64, bool>>> = OnceLock::new();
+    let cache = STABLE.get_or_init(Default::default);
+    if let Some(stable) = cache.lock().ok().and_then(|c| c.get(&meta.dev()).copied()) {
+        return stable;
+    }
+    // statfs follows a symlink: its directory is on its device.
+    let probe = if meta.file_type().is_symlink() { path.parent() } else { Some(path) };
+    let Some(magic) = probe.and_then(|p| rustix::fs::statfs(p).ok()).map(|s| s.f_type as u64)
+    else {
+        return false; // Unknown: not recorded this time, asked again next.
+    };
+    let stable = linux_identity_is_stable(magic & 0xFFFF_FFFF);
+    if let Ok(mut cache) = cache.lock() {
+        cache.insert(meta.dev(), stable);
+    }
+    stable
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn stable_device(_path: &Path, _meta: &std::fs::Metadata) -> bool {
+    true
+}
+
+/// A Linux filesystem keeps an inode number across a move, but for the FAT
+/// family's drivers, which derive it from where the directory entry lies.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn linux_identity_is_stable(magic: u64) -> bool {
+    const MSDOS_SUPER_MAGIC: u64 = 0x4d44; // vfat and msdos
+    const EXFAT_SUPER_MAGIC: u64 = 0x2011_BAB0;
+    !matches!(magic, MSDOS_SUPER_MAGIC | EXFAT_SUPER_MAGIC)
+}
+
+/// The entry's identity — the volume's serial and the file's 128-bit id —
+/// and its number of names. `std` gives neither (unstable), so the entry is
+/// opened for its attributes alone, sharing everything, the link itself and
+/// not its target: one open per entry, which a `stat` costs nothing of on
+/// Unix.
+#[cfg(windows)]
+fn identity_of(path: &Path, _meta: &std::fs::Metadata) -> Option<(String, u64)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileIdInfo, FileStandardInfo, GetFileInformationByHandleEx, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO,
+    };
+    let file = std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .ok()?;
+    let handle = file.as_raw_handle();
+    // SAFETY: FILE_ID_INFO is plain data, all-zero a valid value.
+    let mut id: FILE_ID_INFO = unsafe { std::mem::zeroed() };
+    // SAFETY: an out-structure of the size given, on a handle held open for
+    // the call.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            handle,
+            FileIdInfo,
+            (&raw mut id).cast(),
+            std::mem::size_of::<FILE_ID_INFO>() as u32,
+        )
+    };
+    if ok == 0 || !stable_volume(handle, id.VolumeSerialNumber) {
+        return None;
+    }
+    // SAFETY: FILE_STANDARD_INFO is plain data, all-zero a valid value.
+    let mut standard: FILE_STANDARD_INFO = unsafe { std::mem::zeroed() };
+    // SAFETY: as for the id above.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            handle,
+            FileStandardInfo,
+            (&raw mut standard).cast(),
+            std::mem::size_of::<FILE_STANDARD_INFO>() as u32,
+        )
+    };
+    let links = if ok == 0 { 1 } else { u64::from(standard.NumberOfLinks) };
+    let file_id: String = id.FileId.Identifier.iter().rev().map(|b| format!("{b:02x}")).collect();
+    Some((format!("{:x}:{file_id}", id.VolumeSerialNumber), links))
+}
+
+/// Whether the volume keeps a file's id across a move, asked once per volume.
+#[cfg(windows)]
+fn stable_volume(handle: std::os::windows::io::RawHandle, serial: u64) -> bool {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
+    static STABLE: OnceLock<Mutex<HashMap<u64, bool>>> = OnceLock::new();
+    let cache = STABLE.get_or_init(Default::default);
+    if let Some(stable) = cache.lock().ok().and_then(|c| c.get(&serial).copied()) {
+        return stable;
+    }
+    let mut name = [0u16; 64];
+    // SAFETY: the one buffer asked for is given with its length; every other
+    // out-parameter is null, which the call allows.
+    let ok = unsafe {
+        GetVolumeInformationByHandleW(
+            handle,
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+        )
+    };
+    if ok == 0 {
+        return false; // Unknown: not recorded this time, asked again next.
+    }
+    let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    let stable = windows_identity_is_stable(&String::from_utf16_lossy(&name[..len]));
+    if let Ok(mut cache) = cache.lock() {
+        cache.insert(serial, stable);
+    }
+    stable
+}
+
+/// NTFS and ReFS keep a file's id across a move; FAT and exFAT derive it from
+/// where the directory entry lies.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_identity_is_stable(filesystem: &str) -> bool {
+    filesystem.eq_ignore_ascii_case("NTFS") || filesystem.eq_ignore_ascii_case("ReFS")
 }
 
 #[cfg(test)]
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn an_identity_is_kept_only_where_a_move_keeps_it() {
+        // FAT and exFAT derive a file's number from where its directory entry
+        // lies: a move between directories changes it.
+        assert!(windows_identity_is_stable("NTFS"));
+        assert!(windows_identity_is_stable("ReFS"));
+        assert!(!windows_identity_is_stable("FAT32"));
+        assert!(!windows_identity_is_stable("exFAT"));
+        assert!(!windows_identity_is_stable("FAT"));
+        assert!(linux_identity_is_stable(0xEF53)); // ext4
+        assert!(linux_identity_is_stable(0x9123_683E)); // btrfs
+        assert!(!linux_identity_is_stable(0x4d44)); // vfat, msdos
+        assert!(!linux_identity_is_stable(0x2011_BAB0)); // exfat
+    }
 
     fn field<'a>(fields: &'a [Field], name: &str) -> Option<&'a Value> {
         fields.iter().find(|f| f.name == name).map(|f| &f.value)

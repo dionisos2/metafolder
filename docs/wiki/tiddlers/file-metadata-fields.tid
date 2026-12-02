@@ -11,12 +11,12 @@ directory ([[Reserved fields]] has the full list). Their availability varies:
 |`mfr_type`, `mfr_size`, `mfr_mtime` |yes |yes |yes |
 |`mfr_btime` |if the filesystem supports it (`statx`) |yes (`st_birthtime`) |yes (`ftCreationTime`) |
 |`mfr_permissions`, `mfr_uid`, `mfr_gid` |yes |yes |never written |
-|`mfr_inode`, `mfr_links` |yes |yes |never written |
+|`mfr_inode`, `mfr_links` |yes, not on FAT/exFAT |yes |on NTFS and ReFS (one open per entry) |
 |`mfr_mount` |yes |yes, without identity |never written |
 
 * The Unix-only fields stay ''unknown'' on Windows; a repository written on Unix and later watched on Windows keeps the Unix values untouched (they are simply not refreshed).
 * `mfr_btime` comes through `std::fs::Metadata::created()` and is absent where the filesystem keeps no creation time.
-* `mfr_inode` (`st_dev:st_ino`, on every entry — [[mfr_inode]]) and `mfr_links` (the link count, only when it exceeds one — [[What counts as a duplicate]]) come from the same `stat`, no extra call. Windows exposes no file index through `std`, so there every file counts as its own inode — over-counting reclaimable space rather than under-counting it.
+* `mfr_inode` (`st_dev:st_ino`, on every entry — [[mfr_inode]]) and `mfr_links` (the link count, only when it exceeds one — [[What counts as a duplicate]]) come from the same `stat`, no extra call; on Windows from one open of the entry for its attributes ([[mfr_inode]]). Where neither is recorded, every file counts as its own inode — over-counting reclaimable space rather than under-counting it.
 * The hashes are pure content and fully portable ([[File fingerprint]]); `mfr_mount`: [[mfr_mount]].
 * A file's atime and ctime are not recorded: [[Why there is no atime or ctime]].
 

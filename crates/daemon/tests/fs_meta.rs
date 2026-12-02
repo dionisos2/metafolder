@@ -149,30 +149,24 @@ fn test_stat_fields_for_a_directory() {
 }
 
 // ── Identity (mfr_inode) and hard links (mfr_links) ─────────────────────────
+// Unix and Windows both keep a stable identity on the filesystems the tests
+// run on (a local disk; NTFS on the Windows runner).
 
-#[cfg(unix)]
 fn field_of(p: &std::path::Path, name: &str) -> Option<Value> {
     fs_meta::stat_fields(p).unwrap().into_iter().find(|f| f.name == name).map(|f| f.value)
 }
 
-#[cfg(unix)]
 #[test]
 fn test_mfr_inode_on_every_entry_and_no_mfr_links_with_one_name() {
-    use std::os::unix::fs::MetadataExt;
-
     // The identity is what re-pairs a move (doc "Event semantics"): every
-    // entry carries it, a file, a directory or a symlink.
+    // entry carries it, a file or a directory.
     let dir = TempDir::new("inode_all");
     let file = dir.join("file");
     std::fs::write(&file, b"alone").unwrap();
     let sub = dir.join("sub");
     std::fs::create_dir(&sub).unwrap();
-    let link = dir.join("link");
-    std::os::unix::fs::symlink("file", &link).unwrap();
-    for p in [&file, &sub, &link] {
-        let meta = std::fs::symlink_metadata(p).unwrap();
-        let expected = Value::String(format!("{}:{}", meta.dev(), meta.ino()));
-        assert_eq!(field_of(p, "mfr_inode"), Some(expected), "{p:?}");
+    for p in [&file, &sub] {
+        assert!(matches!(field_of(p, "mfr_inode"), Some(Value::String(_))), "{p:?}");
         // One name, or a directory (whose link count is its subdirectories'):
         // no mark.
         assert_eq!(field_of(p, "mfr_links"), None, "{p:?}");
@@ -180,6 +174,34 @@ fn test_mfr_inode_on_every_entry_and_no_mfr_links_with_one_name() {
 }
 
 #[cfg(unix)]
+#[test]
+fn test_mfr_inode_is_the_device_and_inode_on_unix() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = TempDir::new("inode_unix");
+    let file = dir.join("file");
+    std::fs::write(&file, b"x").unwrap();
+    let link = dir.join("link");
+    std::os::unix::fs::symlink("file", &link).unwrap();
+    for p in [&file, &link] {
+        let meta = std::fs::symlink_metadata(p).unwrap();
+        let expected = Value::String(format!("{}:{}", meta.dev(), meta.ino()));
+        assert_eq!(field_of(p, "mfr_inode"), Some(expected), "{p:?}");
+    }
+}
+
+#[test]
+fn test_mfr_inode_survives_a_move() {
+    let dir = TempDir::new("inode_move");
+    std::fs::create_dir(dir.join("a")).unwrap();
+    std::fs::create_dir(dir.join("b")).unwrap();
+    let (from, to) = (dir.join("a").join("f"), dir.join("b").join("g"));
+    std::fs::write(&from, b"moving").unwrap();
+    let before = field_of(&from, "mfr_inode");
+    std::fs::rename(&from, &to).unwrap();
+    assert!(before.is_some());
+    assert_eq!(field_of(&to, "mfr_inode"), before, "a move keeps the identity");
+}
+
 #[test]
 fn test_mfr_links_counts_the_names_of_a_hard_linked_file() {
     let dir = TempDir::new("inode");
@@ -190,6 +212,7 @@ fn test_mfr_links_counts_the_names_of_a_hard_linked_file() {
 
     // Both names report the same identity — that is what lets the duplicate
     // scan count them as one file — and the number of names.
+    assert!(field_of(&first, "mfr_inode").is_some());
     assert_eq!(field_of(&first, "mfr_inode"), field_of(&second, "mfr_inode"));
     assert_eq!(field_of(&first, "mfr_links"), Some(Value::Int(2)));
     assert_eq!(field_of(&second, "mfr_links"), Some(Value::Int(2)));
@@ -201,7 +224,6 @@ fn test_mfr_links_counts_the_names_of_a_hard_linked_file() {
     assert_eq!(field_of(&first, "mfr_inode"), before);
 }
 
-#[cfg(unix)]
 #[test]
 fn test_mfr_inode_distinguishes_two_separate_files() {
     let dir = TempDir::new("inode2");
@@ -209,6 +231,7 @@ fn test_mfr_inode_distinguishes_two_separate_files() {
     let b = dir.join("b");
     std::fs::write(&a, b"same bytes").unwrap();
     std::fs::write(&b, b"same bytes").unwrap();
-    // Identical content, distinct inodes.
+    // Identical content, distinct identities.
+    assert!(field_of(&a, "mfr_inode").is_some());
     assert_ne!(field_of(&a, "mfr_inode"), field_of(&b, "mfr_inode"));
 }

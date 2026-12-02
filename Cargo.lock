@@ -2410,6 +2410,7 @@ dependencies = [
  "toml 1.2.1+spec-1.1.0",
  "tower",
  "uuid",
+ "windows-sys 0.61.2",
  "workspace-hack",
  "xxhash-rust",
 ]

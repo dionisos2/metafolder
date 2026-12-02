@@ -6,4 +6,5 @@ summary: The number of names of a file with more than one hard link — its pres
 Written only when a file's link count exceeds one, removed when it is back to one —
 its presence marks a hard-linked file, the `+` of `mf duplicate list` and of the
 [[duplicates panel]]. Never on a directory, whose link count is its subdirectories'.
-Which names are the same file is [[mfr_inode]]. Unix only ([[File metadata fields]]).
+Which names are the same file is [[mfr_inode]], and it is written where that one is
+([[File metadata fields]]).

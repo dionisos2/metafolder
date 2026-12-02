@@ -1,7 +1,7 @@
 title: mfr_inode
 tags: [[Reserved field]] [[What counts as a duplicate]]
 kind: reference
-summary: <dev>:<ino>, on every file, directory and symlink — its identity on its filesystem, which a rename or a move keeps.
+summary: On every file, directory and symlink, its identity on its filesystem, which a rename or a move keeps — where the filesystem keeps one.
 
 An entry's identity: a rename or a move within its filesystem keeps it, so the
 watcher re-pairs with it a move it received as two unrelated halves ([[Event semantics]]).
@@ -9,6 +9,18 @@ Two files with the same `mfr_inode` are one file under two names: they are not
 counted as reclaimable duplicates ([[What counts as a duplicate]]). Whether a file
 has other names is [[mfr_links]].
 
-Unix only for now ([[File metadata fields]]). A repository from before December 2026
+On Unix it is `<dev>:<ino>`, from the `stat` already made. On Windows it is
+`<volume serial>:<file id>` (the 128-bit id, in hex): `std` gives neither, so the entry
+is opened for its attributes alone, sharing everything — one open per entry, which a
+reconcile of a large tree feels there and Unix does not.
+
+It is ''absent where the filesystem keeps no stable identity'': FAT and exFAT number a
+file by where its directory entry lies, so a move between directories changes it, and
+an identity that changes would split the very move it is there to pair. Windows
+records it on NTFS and ReFS only; Linux on every filesystem but the FAT family's
+drivers (`vfat`, `msdos`, `exfat`). The filesystem's type is asked once per device.
+Without it, a move is paired on the stat and the name, as before ([[Event semantics]]).
+
+A repository from before December 2026
 carried it on hard-linked files only: the next reconcile writes it on the others —
 once, one operation each.
