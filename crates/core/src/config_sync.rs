@@ -1218,6 +1218,7 @@ vars.target-new = "n"
         assert_eq!(read(&config, "gui/style.css").as_deref(), Some("user-line\n"));
     }
 
+    #[cfg(unix)] // POSIX shell commands, on Unix paths; Windows' are not settled
     #[test]
     fn conflict_help_names_the_full_paths_and_the_commands() {
         let dir = Path::new("/home/u/.config/metafolder");
@@ -1247,6 +1248,7 @@ vars.target-new = "n"
         assert!(!help.contains("default"), "{help}");
     }
 
+    #[cfg(unix)] // POSIX shell commands, on Unix paths; Windows' are not settled
     #[test]
     fn conflict_help_quotes_a_directory_that_needs_it() {
         let help = conflict_help(Path::new("/tmp/it's here"), &[PathBuf::from("a")]);
