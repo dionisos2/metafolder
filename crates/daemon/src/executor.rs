@@ -559,6 +559,9 @@ fn flush_pending_once(repo: &RepoState, report: FlushReport) -> Result<FlushStat
     let events = metafolder_core::slowlog::timed("watcher.compact", || {
         compact(correlate_renames(taken.clone()))
     });
+    let events = metafolder_core::slowlog::timed("watcher.pair", || {
+        pair_halves(&*conn, &cache, &repo.config.root, events)
+    })?;
     let n_events = events.len();
     metafolder_core::slowlog::note("events", n_events.to_string());
     report(FlushProgress::Compacted(n_events));
@@ -566,14 +569,16 @@ fn flush_pending_once(repo: &RepoState, report: FlushReport) -> Result<FlushStat
     // the summary is written once they have all been applied.
     let listed: Vec<String> = events.iter().take(SUMMARY_EVENTS).map(describe).collect();
 
-    // Paths renamed away with no matching arrival in this batch. Either the
-    // file really left the repository, or it moved into a directory the watcher
+    // Paths removed or renamed away with no matching arrival in this batch.
+    // Either the file really left, or it moved into a directory the watcher
     // was not yet watching — `Apply::find_departed_match` tells the two apart
-    // when the destination turns up in a new directory's scan.
+    // when the destination turns up in a new directory's scan. A removal
+    // counts: a source that cannot pair a move reports its first half as one
+    // (Windows, doc "Event semantics").
     let departed: Vec<RelPath> = events
         .iter()
         .filter_map(|ev| match ev {
-            FsEvent::RenameFrom(p) => Some(p.clone()),
+            FsEvent::RenameFrom(p) | FsEvent::Remove(p) => Some(p.clone()),
             _ => None,
         })
         .collect();
@@ -815,7 +820,7 @@ struct Apply<'a, 'c> {
     /// (arrival, departure) *pair*: a batch that both loses and gains a few
     /// hundred files then holds the connection for minutes, and every query
     /// queues behind it.
-    departed_index: Option<HashMap<StatKey, Vec<RelPath>>>,
+    departed_index: Option<HashMap<StatKey, Vec<Departure>>>,
     /// The rule index the flush's eligibility questions are answered from. The
     /// executor never writes a rule, but it moves paths: a move or an orphaning
     /// of a metarecord a rule depends on re-reads it from the uncommitted state
@@ -850,6 +855,118 @@ fn pick_departure(arrival: &RelPath, open: Vec<RelPath>) -> Option<RelPath> {
         ([], 1) => open.into_iter().next(),
         _ => None,
     }
+}
+
+/// A path that left in this batch, with the identity its record holds
+/// (`mfr_inode`), when it holds one.
+type Departure = (RelPath, Option<String>);
+
+/// Which of the departures `open` (still tracked, alike to `arrival` by the
+/// stat a move keeps) the arrival is, its identity first: the departure of the
+/// arrival's own identity, when one has it. A departure of another identity is
+/// another file; one with none (a record not refreshed since identities were
+/// recorded, or a platform that records none) is left to the name, as
+/// [`pick_departure`] does. The stat is required before the identity is
+/// looked at: an inode number freed by a removal is handed out again, and a
+/// new file holding it is no move (doc "Event semantics").
+fn choose_departure(
+    arrival: &RelPath,
+    identity: Option<&str>,
+    open: Vec<Departure>,
+) -> Option<RelPath> {
+    let open = match identity {
+        Some(identity) => {
+            if let Some((from, _)) = open.iter().find(|(_, id)| id.as_deref() == Some(identity)) {
+                return Some(from.clone());
+            }
+            open.into_iter().filter(|(_, id)| id.is_none()).collect()
+        }
+        None => open,
+    };
+    pick_departure(arrival, open.into_iter().map(|(from, _)| from).collect())
+}
+
+/// The value of a `string` field among stat fields or a record's.
+fn identity_of(value: Option<&Value>) -> Option<String> {
+    match value {
+        Some(Value::String(s)) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+/// Fuses the two halves of a move the source delivered apart into one
+/// `Rename` (doc "Event semantics"): a departure — a removal or a rename away,
+/// gone from disk, still tracked — and an arrival — a creation or a rename in,
+/// on disk, not tracked — alike by the stat a move keeps, chosen by
+/// [`choose_departure`]. Windows reports every move between directories so,
+/// the removal then the creation. The `Rename` takes the departure's place and
+/// the arrival goes: the rest of the flush then applies an ordinary move,
+/// which carries a directory's subtree. Reads only; a batch with no departure
+/// costs one pass over it.
+fn pair_halves(
+    store: &dyn Rows,
+    cache: &Forest,
+    root: &Path,
+    events: Vec<FsEvent>,
+) -> Result<Vec<FsEvent>> {
+    // The departures still tracked and gone from disk, by stat key.
+    let mut index: HashMap<StatKey, Vec<(usize, Departure)>> = HashMap::new();
+    let mut seen: HashSet<&RelPath> = HashSet::new();
+    for (i, ev) in events.iter().enumerate() {
+        let (FsEvent::Remove(from) | FsEvent::RenameFrom(from)) = ev else { continue };
+        if !seen.insert(from) || std::fs::symlink_metadata(from.to_abs(root)).is_ok() {
+            continue;
+        }
+        let Some(uuid) = cache.resolve_rel(store, "mfr_path", from)? else { continue };
+        let Some(record) = Rows::metarecord(store, uuid)? else { continue };
+        let key = stat_key(record.get("mfr_type"), record.get("mfr_size"), record.get("mfr_mtime"));
+        if let Some(key) = key {
+            let identity = identity_of(record.get("mfr_inode"));
+            index.entry(key).or_default().push((i, (from.clone(), identity)));
+        }
+    }
+    if index.is_empty() {
+        return Ok(events);
+    }
+    // Departure index → its arrival's position and path.
+    let mut paired: HashMap<usize, (usize, RelPath)> = HashMap::new();
+    for (j, ev) in events.iter().enumerate() {
+        let (FsEvent::Create(to) | FsEvent::RenameTo(to)) = ev else { continue };
+        let Ok(stat) = fs_meta::stat_fields(&to.to_abs(root)) else { continue };
+        if cache.resolve_rel(store, "mfr_path", to)?.is_some() {
+            continue; // Tracked already: a refresh, not an arrival.
+        }
+        let of = |name: &str| stat.iter().find(|f| f.name == name).map(|f| &f.value);
+        let Some(key) = stat_key(of("mfr_type"), of("mfr_size"), of("mfr_mtime")) else {
+            continue;
+        };
+        let Some(candidates) = index.get(&key) else { continue };
+        let open: Vec<Departure> = candidates
+            .iter()
+            .filter(|(i, _)| !paired.contains_key(i))
+            .map(|(_, d)| d.clone())
+            .collect();
+        let identity = identity_of(of("mfr_inode"));
+        if let Some(from) = choose_departure(to, identity.as_deref(), open) {
+            let (i, _) = candidates.iter().find(|(_, (f, _))| *f == from).unwrap();
+            paired.insert(*i, (j, to.clone()));
+        }
+    }
+    if paired.is_empty() {
+        return Ok(events);
+    }
+    let arrivals: HashSet<usize> = paired.values().map(|(j, _)| *j).collect();
+    Ok(events
+        .into_iter()
+        .enumerate()
+        .filter(|(j, _)| !arrivals.contains(j))
+        .map(|(i, ev)| match (paired.get(&i), ev) {
+            (Some((_, to)), FsEvent::Remove(from) | FsEvent::RenameFrom(from)) => {
+                FsEvent::Rename(from, to.clone())
+            }
+            (_, ev) => ev,
+        })
+        .collect())
 }
 
 /// The stat a rename preserves exactly — kind, size, mtime — as a lookup key.
@@ -1298,15 +1415,15 @@ impl Apply<'_, '_> {
             None => return Ok(None),
         };
         // Still tracked? An earlier arrival in this batch may have taken it.
-        let mut open = Vec::new();
-        for from in candidates {
+        let mut open: Vec<Departure> = Vec::new();
+        for (from, identity) in candidates {
             // The same path twice is one departure (a directory's watch and
             // its parent's both report it leaving), not two to choose from.
-            if !open.contains(&from) && self.resolve(&from)?.is_some() {
-                open.push(from);
+            if !open.iter().any(|(f, _)| *f == from) && self.resolve(&from)?.is_some() {
+                open.push((from, identity));
             }
         }
-        Ok(pick_departure(rel, open))
+        Ok(choose_departure(rel, identity_of(of("mfr_inode")).as_deref(), open))
     }
 
     /// Builds [`Apply::departed_index`] once per group: the batch's departures
@@ -1319,7 +1436,7 @@ impl Apply<'_, '_> {
         }
         self.step("index this batch's departures");
         let departed = self.departed; // a plain `&[String]`: not borrowed from `self`
-        let mut index: HashMap<StatKey, Vec<RelPath>> = HashMap::new();
+        let mut index: HashMap<StatKey, Vec<Departure>> = HashMap::new();
         for from in departed {
             // Still there: it did not leave, so it is nobody's other half.
             if std::fs::symlink_metadata(self.abs(from)).is_ok() {
@@ -1334,7 +1451,8 @@ impl Apply<'_, '_> {
             let key =
                 stat_key(record.get("mfr_type"), record.get("mfr_size"), record.get("mfr_mtime"));
             if let Some(key) = key {
-                index.entry(key).or_default().push(from.clone());
+                let identity = identity_of(record.get("mfr_inode"));
+                index.entry(key).or_default().push((from.clone(), identity));
             }
         }
         // The entries a directory moved in this batch still holds in the
@@ -1356,8 +1474,9 @@ impl Apply<'_, '_> {
                 );
                 if let Some(key) = key {
                     let paths = index.entry(key).or_default();
-                    if !paths.contains(&path) {
-                        paths.push(path);
+                    if !paths.iter().any(|(p, _)| *p == path) {
+                        let identity = identity_of(record.get("mfr_inode"));
+                        paths.push((path, identity));
                     }
                 }
             }

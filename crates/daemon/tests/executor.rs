@@ -516,10 +516,11 @@ fn test_files_alike_moved_out_of_a_folder_just_moved_keep_their_own_records() {
 
 #[test]
 fn test_an_arrival_two_departures_could_be_is_paired_with_neither() {
-    // One file moved out and renamed, the other removed, both alike: either
-    // record could be the arrival's, and a wrong guess hands a file another
-    // one's fields. Neither is taken — both are orphaned, the arrival is new,
-    // and `mf orphan relink` can match them by content.
+    // One file moved out and renamed, the other removed, both alike: by the
+    // stat, either record could be the arrival's, and a wrong guess hands a
+    // file another one's fields. Without an identity, neither is taken — both
+    // are orphaned, the arrival is new, and `mf orphan relink` can match them
+    // by content. With one (Unix's `mfr_inode`), the arrival is p.
     let (repo, root, _) = setup("alike_ambiguous");
     write_alike(&root, &["/d/p", "/d/q"]);
     enqueue(
@@ -540,9 +541,126 @@ fn test_an_arrival_two_departures_could_be_is_paired_with_neither() {
     executor::flush_pending(&repo).unwrap();
 
     let r = resolve(&repo, "/r").expect("the arrival is tracked");
-    assert!(r != p && r != q, "the arrival took a record it cannot be sure of");
-    assert_eq!(field_value(&repo, p, "mfr_path"), Some(Value::Nothing));
+    if cfg!(unix) {
+        // Its identity says which it is: p, moved and renamed.
+        assert_eq!(r, p, "the identity settles what the stat could not");
+    } else {
+        assert!(r != p && r != q, "the arrival took a record it cannot be sure of");
+        assert_eq!(field_value(&repo, p, "mfr_path"), Some(Value::Nothing));
+    }
     assert_eq!(field_value(&repo, q, "mfr_path"), Some(Value::Nothing));
+}
+
+/// Tracks `rels` (written beforehand) through one flush of their creation.
+fn track(repo: &RepoState, rels: &[&str]) {
+    let events: Vec<FsEvent> = rels.iter().map(|r| FsEvent::Create((*r).into())).collect();
+    enqueue(repo, &events);
+    executor::flush_pending(repo).unwrap();
+}
+
+#[test]
+fn test_a_file_removed_and_created_elsewhere_in_one_batch_is_one_move() {
+    // How Windows reports a move between directories: the removal of the old
+    // path, then the creation of the new one, nothing tying them together.
+    let (repo, root, _) = setup("remove_create_move");
+    write_file(&root, "/src/x.txt", b"moved");
+    std::fs::create_dir(root.join("dst")).unwrap();
+    track(&repo, &["/src", "/src/x.txt", "/dst"]);
+    let x = resolve(&repo, "/src/x.txt").unwrap();
+
+    std::fs::rename(root.join("src/x.txt"), root.join("dst/x.txt")).unwrap();
+    enqueue(&repo, &[FsEvent::Remove("/src/x.txt".into()), FsEvent::Create("/dst/x.txt".into())]);
+    executor::flush_pending(&repo).unwrap();
+
+    assert_eq!(resolve(&repo, "/dst/x.txt"), Some(x), "the move keeps the metarecord");
+    assert_eq!(resolve(&repo, "/src/x.txt"), None);
+}
+
+#[test]
+fn test_a_directory_removed_and_created_elsewhere_carries_its_subtree() {
+    let (repo, root, _) = setup("remove_create_dir");
+    write_file(&root, "/trip/x.jpg", b"photo");
+    track(&repo, &["/trip"]);
+    let (trip, x) = (resolve(&repo, "/trip").unwrap(), resolve(&repo, "/trip/x.jpg").unwrap());
+
+    std::fs::create_dir(root.join("albums")).unwrap();
+    std::fs::rename(root.join("trip"), root.join("albums/trip")).unwrap();
+    enqueue(
+        &repo,
+        &[
+            FsEvent::Create("/albums".into()),
+            FsEvent::Remove("/trip".into()),
+            FsEvent::Create("/albums/trip".into()),
+        ],
+    );
+    executor::flush_pending(&repo).unwrap();
+
+    assert_eq!(resolve(&repo, "/albums/trip"), Some(trip));
+    assert_eq!(resolve(&repo, "/albums/trip/x.jpg"), Some(x), "the subtree follows");
+}
+
+/// Files alike by the stat a move keeps, moved *and renamed*: the name cannot
+/// tell them apart, their identity (`mfr_inode`) can.
+#[cfg(unix)]
+#[test]
+fn test_alike_files_moved_and_renamed_are_told_apart_by_their_identity() {
+    let (repo, root, _) = setup("alike_identity");
+    write_alike(&root, &["/p", "/q"]);
+    std::fs::create_dir(root.join("d")).unwrap();
+    track(&repo, &["/p", "/q", "/d"]);
+    let (p, q) = (resolve(&repo, "/p").unwrap(), resolve(&repo, "/q").unwrap());
+
+    std::fs::rename(root.join("p"), root.join("d/one")).unwrap();
+    std::fs::rename(root.join("q"), root.join("d/two")).unwrap();
+    enqueue(
+        &repo,
+        &[
+            FsEvent::Remove("/p".into()),
+            FsEvent::Remove("/q".into()),
+            FsEvent::Create("/d/two".into()),
+            FsEvent::Create("/d/one".into()),
+        ],
+    );
+    executor::flush_pending(&repo).unwrap();
+
+    assert_eq!(resolve(&repo, "/d/one"), Some(p));
+    assert_eq!(resolve(&repo, "/d/two"), Some(q));
+}
+
+/// An inode number is handed out again once freed: a file removed and another
+/// created in the same batch can share one. The identity alone does not make
+/// a move — the stat a move keeps must agree too.
+#[cfg(unix)]
+#[test]
+fn test_an_identity_given_again_to_another_file_is_not_a_move() {
+    let (repo, root, _) = setup("inode_reused");
+    write_alike(&root, &["/a"]);
+    track(&repo, &["/a"]);
+    let a = resolve(&repo, "/a").unwrap();
+
+    std::fs::remove_file(root.join("a")).unwrap();
+    write_file(&root, "/b", b"same"); // same size, a new mtime
+                                      // Whether or not the filesystem reused the number, make it so.
+    let reused = executor_inode(&root.join("b"));
+    {
+        let mut conn = repo.conn.lock().unwrap();
+        let mut w = Writer::begin(&mut conn, None).unwrap();
+        w.set_field(a, "mfr_inode", Value::String(reused)).unwrap();
+        w.commit().unwrap();
+    }
+    enqueue(&repo, &[FsEvent::Remove("/a".into()), FsEvent::Create("/b".into())]);
+    executor::flush_pending(&repo).unwrap();
+
+    let b = resolve(&repo, "/b").expect("the new file is tracked");
+    assert_ne!(b, a, "a new file took the record of a removed one");
+    assert_eq!(field_value(&repo, a, "mfr_path"), Some(Value::Nothing));
+}
+
+#[cfg(unix)]
+fn executor_inode(path: &Path) -> String {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(path).unwrap();
+    format!("{}:{}", meta.dev(), meta.ino())
 }
 
 #[test]

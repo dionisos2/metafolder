@@ -9,7 +9,7 @@ summary: What the flush does for each kind of filesystem event — and the cases
 |`Remove` |Record the last path in `mfr_path_old`, set `mfr_path` to `nothing` (the metarecord is kept) and drop `mfr_duplicate_group` — the hashes are ''kept'', to re-home a file that reappears; for a directory, the same cascades to every descendant in the transaction. ''Skipped when the path exists again at flush time'' (below) |
 |`Rename(Both)` |Change the position: the name (a rename) or the parent (a move) — one row, whatever is below; children follow, naming their parent by uuid. If the destination was tracked, the rename destroyed that file: its metarecord is orphaned first, then the moved one takes the position |
 |`Rename(From)` |The file left the watched scope: as `Remove`, cascade included — unless the same batch finds it again (below) |
-|`Rename(To)` |A file arrived from outside: create its metarecord. Orphans are ''not'' searched by fingerprint — that is `mf orphan relink`, which you run ([[Relinking orphans]]). The one identity recovered is the other half of a move the watcher only half saw, matched on type, size and mtime — no file is read |
+|`Rename(To)` |A file arrived from outside: create its metarecord. Orphans are ''not'' searched by fingerprint — that is `mf orphan relink`, which you run ([[Relinking orphans]]). The one identity recovered is the other half of a move the watcher only half saw, matched on type, size and mtime, then on `mfr_inode` — no file is read |
 |`Modify(Data)` |Refresh size and mtime; drop both hashes, their stamp and `mfr_duplicate_group` — the content that made it a duplicate is gone ([[The duplicate hash cache]]) |
 |`Modify(Metadata)` |Refresh permissions, owner, group and mtime; the hashes stay valid |
 
@@ -36,6 +36,21 @@ A ''directory'' made again still gets the cascade below it, less what came back:
 source covering the whole filesystem reports `rm -r d && mkdir d` as the removal of `d`
 alone, so the cascade is the only word on what was inside.
 
+''Moves delivered in two halves.'' A source may report a move as the departure of
+the old path and, unrelated to it, the arrival of the new one: Windows does so for
+every move between directories (`Remove` then `Create`), and inotify loses the
+pairing in the cases below. Read literally, the file left and a stranger arrived.
+So before anything is written, an arrival with no metarecord is matched against
+the batch's departures — removals and renames away — that are gone from disk and
+still tracked: on type, size and mtime, what a move keeps exactly; then on the
+entry's identity, `mfr_inode`, which a move within a filesystem keeps too. The
+departure of the arrival's identity is the one; a departure of another identity is
+another file; one with no identity recorded (a record a reconcile has not refreshed
+yet, a platform that records none) is left to the name, as below. The pair becomes
+one `Rename` at the departure's place, so a moved directory carries its subtree.
+The stat is required before the identity counts: an inode number freed by a
+removal is handed out again, and a file created in the same batch may get it.
+
 ''Moves into a new directory.'' "Create a folder, drop a file into it": with watches per
 directory, only the `From` half arrives — the new folder's watch cannot exist before the
 kernel reports its creation. Read literally: "the file left" and "an unrelated file
@@ -44,8 +59,8 @@ directory's scan re-pairs: a path arriving with no metarecord is matched against
 are gone from disk and still tracked, on type, size and mtime — what a rename keeps
 exactly (a watcher-created metarecord carries no hashes, and the old file is gone, so
 there is nothing to hash). Files alike by that stat (copies made together, generated
-files) are told apart by their name, which a move keeps: the one departure of the
-arrival's name, else the only departure there is. Anything else would be a guess, and a
+files) are told apart by their identity, `mfr_inode`, then by their name, which a
+move keeps: the one departure of the arrival's name, else the only departure there is. Anything else would be a guess, and a
 wrong one hands a file another file's fields — so there is no pair: the arrival is new,
 the departures are orphaned, and `mf orphan relink` matches them by content. A match is
 an ordinary move; a moved directory carries its subtree. The fanotify source delivers such a move whole (the new directory's `Create`
