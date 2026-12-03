@@ -19,7 +19,7 @@ from the crate version: the GUI compares it with its own and shows an
 session token.
 
 `in_memory_refused` says why no repository can be held in memory on the daemon's
-system — off Unix, where there is no tmpfs —, `null` where one can
+system — off Unix and on macOS, where there is no tmpfs —, `null` where one can
 ([[Holding a repository in memory]]): the [[repos panel]] greys its offers by it.
 
 !! The diagnostics feed

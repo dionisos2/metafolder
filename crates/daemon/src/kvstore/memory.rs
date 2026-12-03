@@ -42,13 +42,20 @@ pub fn default_dir() -> PathBuf {
 /// Why no store can be held in memory on this system, where none can: what
 /// `GET /health` says (`in_memory_refused`), and the refusal of a load in
 /// memory and of the switch, before anything is opened.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub const REFUSED: Option<&str> = None;
 
 /// See the other `REFUSED`.
 #[cfg(not(unix))]
 pub const REFUSED: Option<&str> =
     Some("holding a repository in memory needs a tmpfs, which only Unix has");
+
+/// See the other `REFUSED`. macOS is a Unix with no `tmpfs` of its own
+/// (no `/dev/shm`): refused as off Unix for now, rather than asking for a
+/// RAM disk the user would make (user decision, 4 December 2026).
+#[cfg(target_os = "macos")]
+pub const REFUSED: Option<&str> =
+    Some("holding a repository in memory needs a tmpfs, which macOS does not have");
 
 /// The file held locked for as long as a copy is in use.
 const HELD: &str = "held.lock";

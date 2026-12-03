@@ -90,10 +90,7 @@ to =origin2= stays the user's call each time.
 ** 3. macOS
 The same questions, plus the Unicode normalisation of names (HFS+ stores NFD,
 APFS compares normalisation-insensitively; doc "Platform open questions"); a
-=macos-latest= runner. Holding a repository in
-memory is allowed on every Unix, but macOS has no =/dev/shm=: its default
-=memory-dir= fails, with an error that does not say why (refuse it there as
-off Unix, or point it at a RAM disk the user made).
+=macos-latest= runner.
 
 ** 4. Found on the way, every platform
 - the reconcile could re-link a move made while the daemon was stopped by

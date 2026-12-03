@@ -85,7 +85,7 @@ async fn test_health() {
     assert_eq!(body["repos"], json!(0));
     // Whether a repository can be held in memory, and why not where it cannot
     // (doc "Holding a repository in memory"): a client greys the offer.
-    if cfg!(unix) {
+    if cfg!(all(unix, not(target_os = "macos"))) {
         assert_eq!(body.get("in_memory_refused"), Some(&Value::Null), "{body}");
     } else {
         assert!(body["in_memory_refused"].is_string(), "{body}");
