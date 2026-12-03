@@ -97,38 +97,23 @@ fn probe_root_entries(root: &Path) -> Option<bool> {
         if swapped == text {
             continue;
         }
-        let Ok(original) = entry.path().symlink_metadata() else { continue };
-        return Some(match root.join(&swapped).symlink_metadata() {
-            Ok(other) => same_file(&original, &other),
-            Err(_) => false,
-        });
+        if metafolder_core::file_identity::of(&entry.path(), false).is_none() {
+            continue;
+        }
+        return Some(metafolder_core::file_identity::same_entry(
+            &entry.path(),
+            &root.join(&swapped),
+        ));
     }
     None
 }
 
-#[cfg(unix)]
-fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    (a.dev(), a.ino()) == (b.dev(), b.ino())
-}
-
-#[cfg(not(unix))]
-fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
-    a.len() == b.len() && a.modified().ok() == b.modified().ok()
-}
-
-#[cfg(unix)]
 fn same_filesystem(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (a.metadata(), b.metadata()) {
-        (Ok(a), Ok(b)) => a.dev() == b.dev(),
+    use metafolder_core::file_identity::of;
+    match (of(a, true), of(b, true)) {
+        (Some(a), Some(b)) => a.volume == b.volume,
         _ => false,
     }
-}
-
-#[cfg(not(unix))]
-fn same_filesystem(_: &Path, _: &Path) -> bool {
-    true
 }
 
 /// How to locate an existing repository for loading.

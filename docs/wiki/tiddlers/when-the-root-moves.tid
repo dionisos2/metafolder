@@ -11,10 +11,12 @@ root's names (an inotify source did exactly that — a file removed in the moved
 directory was orphaned as if it had been removed under the old one).
 
 ''Detection.'' At the open, the daemon records the root directory's identity (`st_dev`,
-`st_ino`). Every data request and every flush checks it with one `stat`: the path gone,
+`st_ino`; on Windows the volume's serial and file id, [[Platform]]). Every data request
+and every flush checks it with one `stat` (one open on Windows): the path gone,
 or another directory at it (moved away and one made in its place), is a lost root. The
 check does not depend on the watch source, and covers a root renamed, removed, or on a
-drive unplugged.
+drive unplugged — on Windows, which moves no directory whose files the daemon holds
+open, chiefly a drive unplugged and another given its letter.
 
 ''Unloading.'' A lost root takes the repository out of service for good, even if the root
 comes back:

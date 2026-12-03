@@ -719,7 +719,6 @@ fn metadata_off_extracts_nothing() {
     assert_eq!(field_value(&repo, uuid, "mfr_meta_extracted"), None);
 }
 
-#[cfg(unix)] // a file's identity off Unix is not built (roadmap)
 #[test]
 fn reconcile_records_and_then_removes_mfr_links() {
     // `mfr_links`' presence marks a hard-linked file. A stat set is applied as

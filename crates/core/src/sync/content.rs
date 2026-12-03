@@ -340,27 +340,10 @@ fn relocate_with(
 /// moved to: free, or `old` itself under another spelling — a name differing
 /// only by case, on a file system that ignores it.
 pub fn ensure_free(old: Option<&Path>, new: &Path) -> Result<(), SyncError> {
-    if old.is_some_and(|old| old == new || same_entry(old, new)) {
+    if old.is_some_and(|old| old == new || crate::file_identity::same_entry(old, new)) {
         return Ok(());
     }
     ensure_known(new, None)
-}
-
-/// Whether two names lead to the same entry, not following a symlink.
-fn same_entry(x: &Path, y: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        match (std::fs::symlink_metadata(x), std::fs::symlink_metadata(y)) {
-            (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
-            _ => false,
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (x, y);
-        false
-    }
 }
 
 /// Sets `path`'s mode from its `mfr_permissions` form (`"0644"`). Best-effort:

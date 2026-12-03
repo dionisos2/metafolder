@@ -26,6 +26,10 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 # The session token's randomness off Unix (no /dev/urandom); already built for uuid.
 getrandom = "0.4"
 
+[target.'cfg(windows)'.dependencies]
+# A file's identity (volume serial and file id), which `std` does not give.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
 [features]
 # The git-backed modules: `config_sync` and `repo_config` (doc "Repository
 # configuration"), and `repo_init`, which installs the latter.

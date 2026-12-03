@@ -150,45 +150,27 @@ fn linux_identity_is_stable(magic: u64) -> bool {
     !matches!(magic, MSDOS_SUPER_MAGIC | EXFAT_SUPER_MAGIC)
 }
 
-/// The entry's identity — the volume's serial and the file's 128-bit id —
-/// and its number of names. `std` gives neither (unstable), so the entry is
-/// opened for its attributes alone, sharing everything, the link itself and
-/// not its target: one open per entry, which a `stat` costs nothing of on
-/// Unix.
+/// The entry's identity — the volume's serial and the file's 128-bit id,
+/// from `core::file_identity` — and its number of names. `std` gives neither
+/// (unstable), so the entry is opened for its attributes alone, the link
+/// itself and not its target: one open per entry, which a `stat` costs
+/// nothing of on Unix.
 #[cfg(windows)]
 fn identity_of(path: &Path, _meta: &std::fs::Metadata) -> Option<(String, u64)> {
-    use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
-        FileIdInfo, FileStandardInfo, GetFileInformationByHandleEx, FILE_FLAG_BACKUP_SEMANTICS,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
-        FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO,
+        FileStandardInfo, GetFileInformationByHandleEx, FILE_STANDARD_INFO,
     };
-    let file = std::fs::OpenOptions::new()
-        .access_mode(FILE_READ_ATTRIBUTES)
-        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(path)
-        .ok()?;
+    let file = metafolder_core::file_identity::open_for_attributes(path, false)?;
+    let id = metafolder_core::file_identity::of_handle(&file)?;
     let handle = file.as_raw_handle();
-    // SAFETY: FILE_ID_INFO is plain data, all-zero a valid value.
-    let mut id: FILE_ID_INFO = unsafe { std::mem::zeroed() };
-    // SAFETY: an out-structure of the size given, on a handle held open for
-    // the call.
-    let ok = unsafe {
-        GetFileInformationByHandleEx(
-            handle,
-            FileIdInfo,
-            (&raw mut id).cast(),
-            std::mem::size_of::<FILE_ID_INFO>() as u32,
-        )
-    };
-    if ok == 0 || !stable_volume(handle, id.VolumeSerialNumber) {
+    if !stable_volume(handle, id.volume) {
         return None;
     }
     // SAFETY: FILE_STANDARD_INFO is plain data, all-zero a valid value.
     let mut standard: FILE_STANDARD_INFO = unsafe { std::mem::zeroed() };
-    // SAFETY: as for the id above.
+    // SAFETY: an out-structure of the size given, on a handle held open for
+    // the call.
     let ok = unsafe {
         GetFileInformationByHandleEx(
             handle,
@@ -198,8 +180,7 @@ fn identity_of(path: &Path, _meta: &std::fs::Metadata) -> Option<(String, u64)> 
         )
     };
     let links = if ok == 0 { 1 } else { u64::from(standard.NumberOfLinks) };
-    let file_id: String = id.FileId.Identifier.iter().rev().map(|b| format!("{b:02x}")).collect();
-    Some((format!("{:x}:{file_id}", id.VolumeSerialNumber), links))
+    Some((format!("{:x}:{:032x}", id.volume, id.file), links))
 }
 
 /// Whether the volume keeps a file's id across a move, asked once per volume.

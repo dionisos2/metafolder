@@ -59,12 +59,6 @@ usable program: what follows is what they do not cover.
   Windows equivalent (a RAM disk is not standard).
 
 *** Files and identity
-- =same_file= (=daemon/src/repo.rs=) compares size and mtime off Unix, and
-  sync's =core/src/sync/content.rs= says "not the same file": both could use
-  the Windows identity =fs_meta= now reads (volume serial and file id);
-- the root's identity (=state.rs= =root_identity_of=) is =None= off Unix, so
-  a root replaced while the daemon was stopped is not noticed (doc "When the
-  root moves") — the same identity would do;
 - reading the identity opens each entry on Windows: measure a reconcile of a
   large tree there against one without it;
 - macOS: =stable_device= trusts every filesystem off Linux, but =msdos= and

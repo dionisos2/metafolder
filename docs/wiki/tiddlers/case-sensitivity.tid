@@ -13,7 +13,7 @@ must still find the same metarecord.
 
 At `init` and at every load, the daemon asks the filesystem holding the ''root'':
 
-# it takes an entry of the root whose name changes when its case is swapped (`.metafolder` itself, in the standard form) and looks that swapped name up: the same file (same device and inode) means case-insensitive; nothing, or another file, case-sensitive;
+# it takes an entry of the root whose name changes when its case is swapped (`.metafolder` itself, in the standard form) and looks that swapped name up: the same file (same device and inode, or volume and file id on Windows: [[Platform]]) means case-insensitive; nothing, or another file, case-sensitive;
 # only a root with no such entry — an empty one with an external `.metafolder` — falls back to creating a probe file in `.metafolder/internal/` and reading it back through another casing. That answers for the root only when both are on the same filesystem; when they are not, the repository counts as case-sensitive (with a warning) until a load finds an entry.
 
 The answer lives in memory for as long as the repository is loaded; nothing is written

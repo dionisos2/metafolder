@@ -21,10 +21,16 @@ What the daemon does without Linux, where it compiles:
 
 * ''no broker'': the notify source only, and `GET /watch` says why (`backend_reason`); `[settings] watchd-socket` is not read;
 * ''no mount table'': `/proc/self/mountinfo` is Linux's, so mount points are told by the device id ([[Mount point detection]]) and a drive plugged in under a root is seen at the next placement, not as it comes ([[Offline subtrees]]);
-* ''no root identity'' off Unix: a root moved away is not noticed ([[When the root moves]]);
 * ''no copy in memory'' off Unix: holding a repository in memory needs a tmpfs, and is refused ([[Holding a repository in memory]]);
 * ''no free-space probe'' off Unix: the store's map grows by its default room;
 * the calibration does not drop the store from the page cache off Linux, and so reads warm.
+
+''A file's identity'' — what tells two names of one file from two files — is the
+device and inode on Unix, the volume's serial and the 128-bit file id on Windows, where
+`std` gives neither and the entry is opened for its attributes
+(`core::file_identity`). It is what `mfr_inode` records, what the case probe
+([[Case sensitivity]]), sync's free-name check and the root's check
+([[When the root moves]]) compare.
 
 ''Windows names'' are held as the WTF-8 encoding of their UTF-16 units, exact
 even for a name that is not valid UTF-16; a name from Linux that Windows cannot hold —
@@ -41,7 +47,7 @@ names the same file — under `MAX_PATH` (260), no reserved device name (`CON`,
 ''Long paths.'' A path past `MAX_PATH` needs the `\\?\` prefix to be opened, and
 `std` adds it by itself: every call of `std::fs` on Windows writes an absolute path
 that long in the verbatim form before reaching the system (Rust 1.58 on). The daemon,
-`mf` and the GUI open files through `std` — the Windows identity of `fs_meta` too — so a
+`mf` and the GUI open files through `std` — the Windows identity of `core::file_identity` too — so a
 file deep in a repository needs nothing of ours. What opens a path without `std` was
 read for it (December 2026, not yet run on Windows):
 

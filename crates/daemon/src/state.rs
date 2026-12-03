@@ -160,7 +160,7 @@ pub struct RepoState {
     /// was opened: what tells the root moved, removed or replaced from a root
     /// still there (doc "When the root moves"). `None` where it could not be
     /// read then, and nothing is checked.
-    root_identity: Option<(u64, u64)>,
+    root_identity: Option<metafolder_core::file_identity::FileIdentity>,
     /// The root was found gone ([`RepoState::root_present`]). Sticky: the
     /// repository stays frozen until it is loaded again, even if the root
     /// comes back.
@@ -1267,19 +1267,11 @@ fn unload_lost(
     let_go(repo);
 }
 
-/// The identity of the directory at `root` (`st_dev`, `st_ino`), following a
-/// symlinked root as the repository does; `None` when it cannot be read.
-#[cfg(unix)]
-fn root_identity_of(root: &Path) -> Option<(u64, u64)> {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::metadata(root).ok().map(|m| (m.dev(), m.ino()))
-}
-
-/// No inode to tell a moved root by off Unix: never read, so a root moved
-/// away is not noticed (doc "Platform").
-#[cfg(not(unix))]
-fn root_identity_of(_root: &Path) -> Option<(u64, u64)> {
-    None
+/// The identity of the directory at `root` (`st_dev`, `st_ino`; the volume
+/// serial and file id on Windows), following a symlinked root as the
+/// repository does; `None` when it cannot be read.
+fn root_identity_of(root: &Path) -> Option<metafolder_core::file_identity::FileIdentity> {
+    metafolder_core::file_identity::of(root, true)
 }
 
 /// Writes `mfr_watch_exceeded = true` on each subtree root of `frontier`,

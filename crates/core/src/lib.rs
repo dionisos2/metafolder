@@ -11,6 +11,7 @@ pub mod daemon_client;
 pub mod date;
 pub mod doc_gen;
 pub mod dsl;
+pub mod file_identity;
 pub mod fsentry;
 pub mod hex;
 pub mod ignore;
