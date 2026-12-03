@@ -104,9 +104,28 @@ impl RelPath {
 
     /// The absolute path on disk, byte-exact — this is what opens the file.
     pub fn to_abs(&self, root: &Path) -> PathBuf {
+        self.to_abs_on(root, cfg!(windows))
+    }
+
+    /// [`Self::to_abs`], for Windows when `windows`: tested anywhere.
+    ///
+    /// A name Windows cannot hold ([`metafolder_core::fsentry::windows_refusal`];
+    /// doc "Tree names") — from a store written on Linux — would open
+    /// something else there: a device, a stream, a path outside the root
+    /// through a `\\`. No file can bear it, so it is opened as one that is
+    /// not there: the name is marked with a NUL, which no path may hold, and
+    /// every call on the path fails (`InvalidInput`) before reaching the
+    /// system. Each caller already meets a file that is gone; the text around
+    /// the NUL keeps a message readable.
+    pub(crate) fn to_abs_on(&self, root: &Path, windows: bool) -> PathBuf {
         let mut abs = root.to_path_buf();
         for component in &self.components {
-            abs.push(metafolder_core::os_bytes::from_bytes(component.as_bytes()));
+            let bytes = component.as_bytes();
+            if windows && metafolder_core::fsentry::windows_refusal(bytes).is_some() {
+                abs.push(format!("\0{}", component.display()));
+            } else {
+                abs.push(metafolder_core::os_bytes::from_bytes(bytes));
+            }
         }
         abs
     }
@@ -173,6 +192,30 @@ mod tests {
         let path = RelPath::root().child(TreeName::from_bytes(b"caf\xe9.mp4".to_vec()));
         assert_eq!(path.display(), "/caf%E9.mp4");
         assert_eq!(path.name().unwrap().as_bytes(), b"caf\xe9.mp4");
+    }
+
+    /// On Windows a name it cannot hold opens nothing: not the device `CON`,
+    /// not a stream of `a`, and above all not `..` through a `\\` — every
+    /// call on the path fails, so the file reads as absent, which it is.
+    #[test]
+    fn test_a_name_windows_cannot_hold_opens_nothing_there() {
+        let dir = std::env::temp_dir()
+            .join("metafolder-tests")
+            .join(format!("mf-relpath-{}", uuid::Uuid::new_v4().as_simple()));
+        let root = dir.join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(dir.join("secret"), b"outside").unwrap();
+        std::fs::write(root.join("CON"), b"x").unwrap();
+        for bad in ["/..\\secret", "/CON", "/a:b", "/d/x."] {
+            let path = RelPath::from(bad);
+            let abs = path.to_abs_on(&root, true);
+            let err = std::fs::symlink_metadata(&abs).unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput, "{bad}");
+            assert!(std::fs::read(&abs).is_err(), "{bad}");
+            assert_eq!(path.to_abs_on(&root, false), root.join(&bad[1..]), "{bad}");
+        }
+        assert_eq!(RelPath::from("/d/f").to_abs_on(&root, true), root.join("d/f"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
