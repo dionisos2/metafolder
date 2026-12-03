@@ -22,3 +22,7 @@ went to. There is no metarecord to keep: a file no repository holds has none.
 <<cmd "item:delete">> (Delete) and <<cmd "file:trash">> both choose the trash this
 way. There is no command that deletes a file for good: the desktop's trash is
 emptied from a file manager, the repository's by pruning it ([[Trash retention]]).
+
+On Windows the desktop's trash is the Recycle Bin, reached through the Shell, which
+does not take a path past 260 characters: a file that deep is refused, with an error,
+and stays where it is ([[Platform]], "Long paths").

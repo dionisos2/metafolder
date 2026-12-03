@@ -43,9 +43,10 @@ usable program: what follows is what they do not cover.
 
 *** Names and paths
 - case-insensitive filesystems (doc "Case sensitivity");
-- paths longer than 260 characters (the =\\?\= prefix): a resolved root is
-  written without it when it can be (doc "Platform"); a deeper path past the
-  limit, opened with it, is left (doc "Platform open questions").
+- long paths: =std= prefixes them; the store refuses a root deeper than
+  about 226 characters, the desktop trash fails on a long path (doc
+  "Platform", "Long paths") — both read in the libraries' code, to be
+  seen on Windows;
 
 *** The store and the repository
 - LMDB on Windows sizes the data file to the whole map at once: measure what

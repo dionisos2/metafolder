@@ -778,10 +778,52 @@ fn read_old_meta(env: &Env<WithoutTls>) -> Result<Vec<(Vec<u8>, i64)>> {
     Ok(out)
 }
 
+/// Why LMDB cannot open a store in `dir` on Windows (when `windows`), or
+/// `None` (doc "Platform"). The rest of the daemon goes through `std`, which
+/// adds the `\\?\` prefix to a long path by itself; LMDB does not: heed
+/// writes the path the ordinary way and LMDB opens `data.mdb` and `lock.mdb`
+/// in it with `CreateFileW`, so their path must stay under `MAX_PATH` (260
+/// units, the NUL included) — a root deeper than about 226 characters cannot
+/// hold its store. And heed takes the path as text, panicking otherwise.
+/// Pure, so tested anywhere.
+fn store_path_refusal_on(dir: &Path, windows: bool) -> Option<String> {
+    const MAX_PATH: usize = 260;
+    const LONGEST_FILE: &str = "\\lock.mdb"; // as long as "\\data.mdb"
+    if !windows {
+        return None;
+    }
+    let Some(text) = dir.to_str() else {
+        return Some(format!(
+            "the store's path {} is not text: on Windows, LMDB cannot open it",
+            dir.display()
+        ));
+    };
+    let ordinary = match text.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => text.strip_prefix(r"\\?\").unwrap_or(text).to_string(),
+    };
+    let units = ordinary.encode_utf16().count() + LONGEST_FILE.len();
+    (units >= MAX_PATH).then(|| {
+        format!(
+            "the store's files in {ordinary} would be {units} characters long: on Windows, \
+             LMDB opens none of {MAX_PATH} or more — move the repository higher, or keep its \
+             .metafolder elsewhere"
+        )
+    })
+}
+
 /// Opens the LMDB environment in `dir`, on a map of at least `map_size`
 /// bytes and twice what it holds; `durable`: an `fsync` per commit. The
 /// caller holds the repository's lock.
 fn open_env(dir: &Path, map_size: usize, durable: bool) -> Result<Env<WithoutTls>> {
+    if cfg!(windows) {
+        // As heed resolves it, before LMDB fails obscurely or heed panics.
+        let resolved =
+            metafolder_core::fsentry::canonical(dir).unwrap_or_else(|_| dir.to_path_buf());
+        if let Some(why) = store_path_refusal_on(&resolved, true) {
+            anyhow::bail!(why);
+        }
+    }
     // SAFETY: the repository's lock makes this process the file's only
     // opener; the map is read-only (no WRITEMAP), so a stray write in the
     // process cannot reach it (doc "Storage safety").
@@ -3170,6 +3212,40 @@ fn sync_dir(dir: &Path) -> Result<()> {
     #[cfg(not(unix))]
     let _ = dir;
     Ok(())
+}
+
+#[cfg(test)]
+mod store_path_tests {
+    use super::store_path_refusal_on as refusal;
+    use std::path::Path;
+
+    /// On Windows LMDB opens `data.mdb` and `lock.mdb` without the `\\?\`
+    /// prefix (heed writes the path the ordinary way), so their path must stay
+    /// under `MAX_PATH`; and heed takes it as text, panicking otherwise.
+    #[test]
+    fn a_store_windows_cannot_open_is_refused_there() {
+        // 259 units with "\\lock.mdb" is the most MAX_PATH allows.
+        let fits = format!(r"C:\{}", "a".repeat(259 - 3 - 9));
+        assert_eq!(refusal(Path::new(&fits), true), None);
+        let deep = format!(r"C:\{}", "a".repeat(259 - 3 - 9 + 1));
+        let err = refusal(Path::new(&deep), true).unwrap();
+        assert!(err.contains("260"), "{err}");
+        // A verbatim path is written without its prefix by heed: counted so.
+        let verbatim = format!(r"\\?\{fits}");
+        assert_eq!(refusal(Path::new(&verbatim), true), None);
+        assert!(refusal(Path::new(&format!(r"\\?\{deep}")), true).is_some());
+        // Elsewhere, no limit of the kind.
+        assert_eq!(refusal(Path::new(&deep), false), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_store_path_that_is_not_text_is_refused_on_windows() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = Path::new(std::ffi::OsStr::from_bytes(b"/caf\xe9/kv"));
+        assert!(refusal(dir, true).unwrap().contains("text"));
+        assert_eq!(refusal(dir, false), None);
+    }
 }
 
 #[cfg(test)]

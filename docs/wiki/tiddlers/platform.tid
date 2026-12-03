@@ -36,9 +36,22 @@ even for a name that is not valid UTF-16; a name from Linux that Windows cannot 
 path it is given, it is written the ordinary way (`C:\Users\u\Music`) whenever that
 names the same file — under `MAX_PATH` (260), no reserved device name (`CON`,
 `NUL.txt`), no name ending in a dot or a space — and kept verbatim otherwise
-(`core::fsentry::canonical`; decided by the user, December 2026). A path deeper in the
-repository past `MAX_PATH` still needs the prefix when it is opened: not done
-([[Platform open questions]]).
+(`core::fsentry::canonical`; decided by the user, December 2026).
+
+''Long paths.'' A path past `MAX_PATH` needs the `\\?\` prefix to be opened, and
+`std` adds it by itself: every call of `std::fs` on Windows writes an absolute path
+that long in the verbatim form before reaching the system (Rust 1.58 on). The daemon,
+`mf` and the GUI open files through `std` — the Windows identity of `fs_meta` too — so a
+file deep in a repository needs nothing of ours. What opens a path without `std` was
+read for it (December 2026, not yet run on Windows):
+
+* ''the watcher'' (`notify`) opens only the root, by `CreateFileW` on the path it is given — verbatim when long, which works; the paths of its events are read through `std`;
+* ''the store'' (LMDB) cannot: heed writes the path the ordinary way and LMDB opens `data.mdb` and `lock.mdb` in it without the prefix, so a root deeper than about 226 characters cannot hold its store (with `.metafolder\internal\kv\lock.mdb` it would pass 259). heed also takes the path as text and panics otherwise. The daemon refuses such a store when it opens one, saying why (`kvstore::open_env`) — an external `.metafolder` higher up is the way out ([[Moving a repository]]);
+* ''the desktop trash'' (the `trash` crate) strips the prefix and hands the path to the Shell (`SHCreateItemFromParsingName`, `IFileOperation`), which does not take long paths: a file that deep fails to go to the Recycle Bin, with an error ([[The desktop trash]]). A repository's trash moves through `std`, at any depth.
+
+Making the process long-path aware — the registry's `LongPathsEnabled` with a
+`longPathAware` manifest — would lift the store's limit only on a machine so set up;
+it is not done.
 
 The tests that exercise what only Unix has — a mode, a symlink, a name that is not UTF-8, the simulated broker, real mounts — are Linux's or Unix's (`cfg`); off Linux the watcher tests run on the notify source only. The bench is a Linux tool, not built for Windows.
 
