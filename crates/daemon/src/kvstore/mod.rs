@@ -615,8 +615,29 @@ fn free_space(dir: &Path) -> Option<usize> {
     Some((st.f_bavail as u128 * st.f_frsize as u128).min(usize::MAX as u128) as usize)
 }
 
-/// Not asked off Unix yet: the map grows by the default room (doc "Platform").
-#[cfg(not(unix))]
+/// Bytes available to this user (quotas included) on the volume holding
+/// `dir`; `None` when it cannot be asked.
+#[cfg(windows)]
+fn free_space(dir: &Path) -> Option<usize> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut available = 0u64;
+    // SAFETY: `wide` is NUL-terminated and outlives the call; the counts
+    // not wanted are null, which the function accepts.
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut available,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (ok != 0).then(|| available.min(usize::MAX as u64) as usize)
+}
+
+/// Not asked elsewhere: the map grows by the default room (doc "Platform").
+#[cfg(not(any(unix, windows)))]
 fn free_space(_dir: &Path) -> Option<usize> {
     None
 }
@@ -3285,6 +3306,13 @@ mod map_tests {
     #[test]
     fn test_the_map_never_shrinks() {
         assert_eq!(map_to_grant(G, 100 * G, 0), None);
+    }
+
+    #[test]
+    fn test_the_free_space_is_read_on_every_platform() {
+        // Only reads the filesystem: no directory of its own is needed.
+        let free = super::free_space(&std::env::temp_dir()).expect("free space read");
+        assert!(free > 0);
     }
 }
 

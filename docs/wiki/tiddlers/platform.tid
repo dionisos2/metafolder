@@ -22,7 +22,7 @@ What the daemon does without Linux, where it compiles:
 * ''no broker'': the notify source only, and `GET /watch` says why (`backend_reason`); `[settings] watchd-socket` is not read;
 * ''no mount table'': `/proc/self/mountinfo` is Linux's, so mount points are told by the device id ([[Mount point detection]]) and a drive plugged in under a root is seen at the next placement, not as it comes ([[Offline subtrees]]);
 * ''no copy in memory'' off Unix: holding a repository in memory needs a tmpfs, and is refused ([[Holding a repository in memory]]);
-* ''no free-space probe'' off Unix: the store's map grows by its default room;
+* ''the free space'' is read by `GetDiskFreeSpaceExW` on Windows (what this user may use, quotas included), as by `statvfs` on Unix; the LMDB built here grows `data.mdb` as it fills on Windows too (no `MDB_FIXEDSIZE`), so a map as large as the free space reserves address space, not disk ([[Writes and atomicity]]);
 * the calibration does not drop the store from the page cache off Linux, and so reads warm.
 
 ''A file's identity'' — what tells two names of one file from two files — is the

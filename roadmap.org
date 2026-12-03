@@ -49,11 +49,10 @@ usable program: what follows is what they do not cover.
   seen on Windows;
 
 *** The store and the repository
-- LMDB on Windows sizes the data file to the whole map at once: measure what
-  a new repository costs on disk, and what growing the map does;
+- LMDB on Windows: the built library grows =data.mdb= as it fills (no
+  =MDB_FIXEDSIZE=), read in its code; measure on Windows what a new
+  repository costs on disk, and what growing the map does;
 - the repository lock (=flock= → =LockFileEx=, doc "The repository lock");
-- the free-space probe (=statvfs= → =GetDiskFreeSpaceEx=): off Unix the map
-  grows by its default room;
 - holding a repository in memory is refused off Linux (no tmpfs; doc
   "Holding a repository in memory"): say so where it is offered, or find a
   Windows equivalent (a RAM disk is not standard).

@@ -74,7 +74,7 @@ whole with `MDB_MAP_FULL`, without corruption.
 So, just before each write transaction (`KvStore::grow_map`, `map_to_grant`), the
 daemon gives it room:
 
-* the room granted is the ''free space of the disk'', capped at 128 GiB per store;
+* the room granted is the ''free space of the disk'' (`statvfs`, `GetDiskFreeSpaceExW` on Windows), capped at 128 GiB per store. The map is address space, not disk: the file grows as pages are written, on Windows as on Unix;
 * it is renewed only when it has fallen below what must be guaranteed — all of the free space on a disk with less than 128 GiB free (store and free space shrink together, so this is not a resize at every write), 64 GiB otherwise.
 
 Consequences:

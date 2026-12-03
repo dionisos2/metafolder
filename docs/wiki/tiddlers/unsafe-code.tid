@@ -20,7 +20,7 @@ it is sound.
 |`gui` `sandbox.rs`, `shell_session.rs` |the `pre_exec` hooks |the closure runs in the child between `fork` and `exec`, where only async-signal-safe calls are allowed — no allocation, no lock — and the compiler cannot check that |
 |`gui` `lib.rs`, `sandbox.rs` |`std::env::set_var` |another thread could read the environment meanwhile; done at startup, before any |
 |`daemon` `kvstore/`, `sync/`; `core` `trash.rs` |opening and resizing an LMDB map; removing the tables of an older format |the file is mapped in memory: it must be opened once per process, and nothing may write to it behind the map ([[Storage safety]]); a table removed must have no other handle open |
-|`core` `file_identity.rs`, `daemon` `fs_meta.rs` (Windows) |a file's id, its number of names, its volume's filesystem |`std` keeps them unstable, and `windows-sys` is the raw call: an out-structure filled by `GetFileInformationByHandleEx` or `GetVolumeInformationByHandleW` |
+|`core` `file_identity.rs`, `daemon` `fs_meta.rs`, `kvstore/mod.rs` (Windows) |a file's id, its number of names, its volume's filesystem, the free space |`std` keeps them unstable or has none, and `windows-sys` is the raw call: an out-structure filled by `GetFileInformationByHandleEx` or `GetVolumeInformationByHandleW`, a count by `GetDiskFreeSpaceExW` |
 |`watchd` `sys.rs` |fanotify, file handles, a filesystem's fsid, a socket peer's credentials |`rustix` has no fanotify nor file handles, keeps an fsid's two ints private, and cannot hold the pid 0 of a peer in another pid namespace. The events themselves are parsed from bytes, safely |
 
 Tests open a store's file raw to damage it or set it back to an older format
