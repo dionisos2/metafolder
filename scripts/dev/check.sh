@@ -19,6 +19,9 @@
 #               guard while no Windows machine runs the tests (doc "Platform").
 #               The bench is left out: a Linux tool. Skipped where the target
 #               or the mingw-w64 C compiler (LMDB, libgit2) is not installed.
+#   macos       the same for x86_64-apple-darwin. No Apple SDK here: the C the
+#               crates build goes to scripts/dev/fake-cc, which writes empty
+#               objects (clippy links nothing). Skipped without the target.
 #   test        the Rust workspace suite, via scripts/dev/run-tests.sh (which adds
 #               the global total cargo never prints).
 #   scripts     the shipped GUI helper scripts (the ones reachable from the
@@ -181,6 +184,18 @@ if rustup target list --installed 2>/dev/null | grep -qx "$win" \
     fi
 else
     skip windows "run: rustup target add $win, and install mingw-w64-gcc"
+fi
+
+# ── macos ────────────────────────────────────────────────────────────────────
+mac=x86_64-apple-darwin
+if rustup target list --installed 2>/dev/null | grep -qx "$mac"; then
+    lints=(-- -D warnings)
+    $strict || lints=()
+    CC_x86_64_apple_darwin="$repo/scripts/dev/fake-cc" AR_x86_64_apple_darwin=ar \
+        run macos cargo clippy --workspace --exclude metafolder-bench --all-targets \
+        --target "$mac" "${lints[@]}"
+else
+    skip macos "run: rustup target add $mac"
 fi
 
 # ── tests ────────────────────────────────────────────────────────────────────

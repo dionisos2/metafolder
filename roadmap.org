@@ -10,9 +10,10 @@ Decided 27 November 2026 (user): metafolder must at least be usable on
 Windows, and preferably on macOS too. No Windows or Mac machine to test on
 for now. Open questions: doc "Platform open questions".
 
-Everything but the bench compiles for Windows, tests included: the =windows=
-check of =check.sh= (=rustup target add x86_64-pc-windows-gnu= and
-=mingw-w64-gcc= installed here) keeps it so. What each Linux-only part does
+Everything but the bench compiles for Windows and macOS, tests included: the
+=windows= and =macos= checks of =check.sh= (=rustup target add
+x86_64-pc-windows-gnu x86_64-apple-darwin= and =mingw-w64-gcc= installed
+here) keep it so. What each Linux-only part does
 elsewhere: doc "Platform".
 
 ** 1. Decoding media in the web view off Linux

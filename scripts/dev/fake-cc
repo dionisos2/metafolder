@@ -1,0 +1,16 @@
+#!/bin/sh
+# A stand-in C compiler, for checking the workspace against a target with no C
+# toolchain here (macOS: no Apple SDK). It writes an empty object wherever it
+# is told to and succeeds: `cargo clippy` runs the crates' build scripts, which
+# compile their C (LMDB), but links nothing, so nothing reads those objects.
+# cc-rs may take an unknown compiler for MSVC, hence `-Fo` beside `-o`.
+prev=
+for a in "$@"; do
+    case "$prev" in -o) : >"$a" ;; esac
+    case "$a" in
+        -o?*) : >"${a#-o}" ;;
+        -Fo?*) : >"${a#-Fo}" ;;
+    esac
+    prev=$a
+done
+exit 0

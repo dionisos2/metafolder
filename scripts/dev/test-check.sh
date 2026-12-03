@@ -22,7 +22,7 @@ trap 'rm -rf "$tmp"' EXIT
 fake="$tmp/repo"
 bin="$tmp/bin"
 mkdir -p "$fake/scripts/dev" "$fake/target" "$bin"
-cp "$repo/scripts/dev/check.sh" "$fake/scripts/dev/"
+cp "$repo/scripts/dev/check.sh" "$repo/scripts/dev/fake-cc" "$fake/scripts/dev/"
 
 # The repo-local suites check.sh runs: succeed, silently.
 for s in run-tests.sh test-shipped-scripts.sh test-tooling.sh doc; do
@@ -45,7 +45,7 @@ STUB
 chmod +x "$bin"/*
 
 run() { # <free KiB>
-    (cd "$fake" && FREE_KIB=$1 TARGETS=x86_64-pc-windows-gnu PATH="$bin:$PATH" \
+    (cd "$fake" && FREE_KIB=$1 TARGETS="x86_64-pc-windows-gnu x86_64-apple-darwin" PATH="$bin:$PATH" \
         bash scripts/dev/check.sh 2>&1)
 }
 
@@ -86,6 +86,35 @@ out=$(cd "$fake" && FREE_KIB=$((200 * 1024 * 1024)) TARGETS="x86_64-unknown-linu
     PATH="$bin:$PATH" bash scripts/dev/check.sh 2>&1); rc=$?
 assert_eq "without it the pass still succeeds" 0 "$rc"
 assert_contains "it is skipped, naming the install" "$out" "rustup target add x86_64-pc-windows-gnu"
+
+# ── 2d. the macOS build is checked where its target is installed ──────────
+# No Apple toolchain here: the C the crates build (LMDB) goes to a stand-in
+# compiler, since clippy links nothing.
+cat >"$bin/cargo" <<STUB
+#!/usr/bin/env bash
+printf '%s CC=%s\n' "\$*" "\${CC_x86_64_apple_darwin:-}" >>"$tmp/cargo.log"
+exit 0
+STUB
+chmod +x "$bin/cargo"
+: >"$tmp/cargo.log"
+out=$(cd "$fake" && FREE_KIB=$((200 * 1024 * 1024)) TARGETS="x86_64-unknown-linux-gnu x86_64-apple-darwin" \
+    PATH="$bin:$PATH" bash scripts/dev/check.sh 2>&1); rc=$?
+assert_eq "with the macOS target the pass succeeds" 0 "$rc"
+assert_contains "it checks every crate for macOS, C through the stand-in" "$(cat "$tmp/cargo.log")" \
+    "clippy --workspace --exclude metafolder-bench --all-targets --target x86_64-apple-darwin -- -D warnings CC=$fake/scripts/dev/fake-cc"
+out=$(cd "$fake" && FREE_KIB=$((200 * 1024 * 1024)) TARGETS="x86_64-unknown-linux-gnu" \
+    PATH="$bin:$PATH" bash scripts/dev/check.sh 2>&1); rc=$?
+assert_contains "without it macOS is skipped, naming the install" "$out" "rustup target add x86_64-apple-darwin"
+
+# The stand-in writes the object it is asked for, in either spelling cc-rs
+# uses (it may take an unknown compiler for MSVC), and succeeds.
+assert_eq "the stand-in compiler succeeds" 0 \
+    "$(bash "$repo/scripts/dev/fake-cc" -c x.c -o "$tmp/a.o"; echo $?)"
+assert "it writes the -o object" test -f "$tmp/a.o"
+bash "$repo/scripts/dev/fake-cc" -nologo "-Fo$tmp/b.o" -c x.c
+assert "it writes the -Fo object" test -f "$tmp/b.o"
+bash "$repo/scripts/dev/fake-cc" -c x.c "-o$tmp/c.o"
+assert "it writes a joined -o object" test -f "$tmp/c.o"
 
 # ── 3. the threshold can be moved ────────────────────────────────────────────
 out=$(cd "$fake" && FREE_KIB=$((3 * 1024 * 1024)) METAFOLDER_CHECK_MIN_FREE_GIB=2 \

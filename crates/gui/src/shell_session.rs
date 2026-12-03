@@ -343,9 +343,21 @@ fn input_fifo(task_id: &str) -> Result<PathBuf, String> {
     let dir = metafolder_core::auth::runtime_dir().map_err(|e| e.to_string())?;
     let fifo = dir.join(format!("shell-in-{}-{task_id}", std::process::id()));
     let _ = std::fs::remove_file(&fifo);
-    rustix::fs::mkfifoat(rustix::fs::CWD, &fifo, rustix::fs::Mode::from_raw_mode(0o600))
-        .map_err(|e| format!("cannot create the line's input: {e}"))?;
+    make_fifo(&fifo).map_err(|e| format!("cannot create the line's input: {e}"))?;
     Ok(fifo)
+}
+
+/// Creates a FIFO at `path`, readable and writable by its owner only.
+/// `libc::mkfifo` rather than `rustix`, whose `mkfifoat` is missing on macOS.
+fn make_fifo(path: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+    // SAFETY: a NUL-terminated path that outlives the call.
+    if unsafe { libc::mkfifo(path.as_ptr(), 0o600) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
 }
 
 /// Starts a workspace's shell in `dir`, loading `rc`.

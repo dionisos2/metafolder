@@ -12,10 +12,10 @@ The ''programs'' are another matter. A port to Windows, then macOS, is under way
 (`roadmap.org`); what runs where, today:
 
 |!Piece |!Linux |!macOS |!Windows |
-|daemon, `mf` |built and tested |not built |compiles, tests included (the `windows` check of [[Static checks]]); tested by the CI (below) |
+|daemon, `mf` |built and tested |compiles, tests included (the `macos` check of [[Static checks]]); never run |compiles, tests included (the `windows` check of [[Static checks]]); tested by the CI (below) |
 |watcher |the inotify source, or the fanotify broker ([[Watch sources and regimes]]) |the tree source: FSEvents, one recursive registration, no budget |the tree source: ReadDirectoryChangesW, one recursive registration, no budget |
 |`metafolder-watchd` |yes |no (fanotify is Linux-only) |no: the crate compiles empty, the binary says so and exits |
-|GUI |yes |not built |compiles, tests included; starts without `bwrap`, the web view decoding ([[Decoding media in the web view]]); never run |
+|GUI |yes |compiles, tests included; never run |compiles, tests included; starts without `bwrap`, the web view decoding ([[Decoding media in the web view]]); never run |
 
 What the daemon does without Linux, where it compiles:
 
