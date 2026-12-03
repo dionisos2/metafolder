@@ -616,11 +616,7 @@ impl<'a> Planner<'a> {
     fn abs_path(&self, end: &End) -> Result<Option<PathBuf>, CliError> {
         let Some(root) = self.roots.get(&end.repo) else { return Ok(None) };
         lookup::mfr_path_of(self.ctx, end.repo, end.record)?
-            .map(|p| {
-                crate::fsentry::join_tree(root, &p).ok_or_else(|| {
-                    CliError::Op(format!("{:?} is not a path under the root", p.display()))
-                })
-            })
+            .map(|p| crate::fsentry::join_tree(root, &p).map_err(CliError::Op))
             .transpose()
     }
 

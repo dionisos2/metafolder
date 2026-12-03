@@ -33,8 +33,8 @@ pub fn to_bytes(s: &OsStr) -> Vec<u8> {
 ///
 /// On Windows, bytes that are no WTF-8 (a latin-1 name from a Linux side) name
 /// nothing Windows can hold: they are taken at their displayed text, which
-/// may name another file. Refusing them is left to the callers (doc
-/// "Tree names"; `roadmap.org`, names Windows refuses).
+/// may name another file. A client that writes refuses them first
+/// ([`crate::fsentry::windows_refusal`], doc "Tree names").
 pub fn from_bytes(bytes: &[u8]) -> OsString {
     #[cfg(unix)]
     {
@@ -83,7 +83,6 @@ pub(crate) fn wtf8_from_wide(units: &[u16]) -> Vec<u8> {
 /// malformed UTF-8, or a surrogate pair written as two three-byte sequences
 /// (that is CESU-8; WTF-8 writes the pair's character), which would give a
 /// second spelling of one name.
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
 pub(crate) fn wide_from_wtf8(bytes: &[u8]) -> Option<Vec<u16>> {
     let mut out = Vec::with_capacity(bytes.len());
     let mut rest = bytes;

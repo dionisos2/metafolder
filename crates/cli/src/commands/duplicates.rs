@@ -392,9 +392,8 @@ pub fn duplicate_copies(ctx: &Ctx, args: &CopiesArgs) -> Result<i32, CliError> {
     let repo = repo_id(ctx)?;
     let mut trashed = 0;
     for (path, uuid) in &copies {
-        let abs = metafolder_core::fsentry::join_tree(Path::new(root), path).ok_or_else(|| {
-            CliError::Op(format!("not a path in the repository: {}", path.display()))
-        })?;
+        let abs =
+            metafolder_core::fsentry::join_tree(Path::new(root), path).map_err(CliError::Op)?;
         // A failure stops the run: the copies already trashed have left their
         // groups, and a rerun plans afresh from what is left.
         trash_tracked(ctx, &trash, &repo, &abs, uuid, false).map_err(|e| {

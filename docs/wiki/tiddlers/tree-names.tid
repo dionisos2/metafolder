@@ -26,9 +26,26 @@ UTF-8, so it shows escaped (`a%ED%A0%80`). The encoding is a bijection on the un
 two names Windows tells apart stay two nodes, and each opens its own file, where the
 lossy text would have merged both into U+FFFD.
 
-Bytes that are no WTF-8 — a latin-1 name from a Linux side — name nothing Windows can
-hold. They are opened at their displayed text for now, which may name another file;
-failing instead is left to the port (`roadmap.org`, the names Windows refuses).
+!!! Names Windows cannot hold
+
+A name valid on Linux may be one Windows cannot hold, and a repository, a sync or a
+store written on Linux brings it there. Opened anyway, it reaches something else: `CON`
+or `NUL.txt` the device, `notes:old` a stream of the file `notes`, `draft.` or `draft `
+the file `draft` (the trailing dot or space is dropped), `a\..\..\x` a path outside
+the root (`\` is a separator), and bytes that are no WTF-8 (a latin-1 name) no file at
+all. `fsentry::windows_refusal` names these — a device name with any extension and in any
+case, `<>:"\|?*`, a control character, a trailing dot or space, bytes that are not text
+— and on Windows the clients that write files refuse them, saying which name and why,
+before touching the disk:
+
+* every path a client joins onto a repository root goes through `fsentry::join_tree`, which refuses such a name there: the sync (plan and run, a new name included), the coordinated revert (what undoing a move sends back), the GUI's trash, `mf duplicates`;
+* the GUI's file commands that create a name — a new folder or file, a move or a rename, a copy — refuse a new last name Windows cannot hold;
+* a trash restore puts a file back where it was found on disk, so its names are the machine's own.
+
+The daemon itself writes no file of the user. It still opens a path from the store at
+its bytes ([[#What a name may be]]) where it only reads — a reconcile asking whether a
+file it did not meet is gone, the hash worker — and does not refuse there yet
+(`roadmap.org`).
 
 !! What a name may be
 
@@ -37,7 +54,7 @@ A name is ''one path component'', in every forest: never `.` or `..`, never empt
 nor NUL. The daemon refuses anything else on every write with `400`. The reason is
 the disk: the clients that move files — revert, sync, the trash — join a node's path
 onto the repository root, and `..` or `a/../..` there would reach outside it. Those
-clients join through `fsentry::join_rel`, which refuses such a path rather than
+clients join through `fsentry::join_tree`, which refuses such a path rather than
 follow it, so a store written before the check cannot steer them out either.
 
 Every path the daemon finds on disk carries the bytes end to end: the reconcile walk,

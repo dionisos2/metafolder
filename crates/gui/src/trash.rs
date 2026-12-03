@@ -45,7 +45,6 @@ fn trash_dir(internal: &str) -> TrashDir {
 /// its exact bytes (doc "Tree names").
 fn abs_path(root: &str, rel: &TreePath) -> Result<PathBuf, String> {
     metafolder_core::fsentry::join_tree(Path::new(root), rel)
-        .ok_or_else(|| format!("{:?} is not a path under the root", rel.display()))
 }
 
 /// Parses a `selected_metarecord` workspace var (`{uuid, repo}` | null).

@@ -27,7 +27,9 @@ What the daemon does without Linux, where it compiles:
 * the calibration does not drop the store from the page cache off Linux, and so reads warm.
 
 ''Windows names'' are held as the WTF-8 encoding of their UTF-16 units, exact
-even for a name that is not valid UTF-16 ([[Tree names]]).
+even for a name that is not valid UTF-16; a name from Linux that Windows cannot hold —
+`CON`, `a:b`, `a\b`, a trailing dot — is refused there by the clients that write files
+([[Tree names]]).
 
 ''Windows paths.'' Rust's `canonicalize` gives a verbatim path there
 (`\\?\C:\Users\u\Music`): where the daemon resolves a root, a `.metafolder/` or a

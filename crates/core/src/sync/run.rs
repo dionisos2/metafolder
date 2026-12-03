@@ -502,10 +502,8 @@ impl<'a> Run<'a> {
         lookup::mfr_path_of(self.ctx, key.0, key.1)?
             // The bytes are the file; the text is for what the run reports.
             .map(|p| match crate::fsentry::join_tree(&self.roots[&key.0], &p) {
-                Some(abs) => Ok((p.display().into_owned(), abs)),
-                None => {
-                    Err(CliError::Op(format!("{:?} is not a path under the root", p.display())))
-                }
+                Ok(abs) => Ok((p.display().into_owned(), abs)),
+                Err(e) => Err(CliError::Op(e)),
             })
             .transpose()
     }
@@ -520,14 +518,16 @@ impl<'a> Run<'a> {
         let Some(dir) = lookup::mfr_path_of(self.ctx, repo, *parent)? else {
             return Ok(None);
         };
-        let dir = crate::fsentry::join_tree(&self.roots[&repo], &dir).ok_or_else(|| {
-            CliError::Op(format!("{:?} is not a path under the root", dir.display()))
-        })?;
         if !name.is_component(false) {
             return Ok(None);
         }
-        let name = crate::metarecord::TreePath::from_bytes(name.as_bytes().to_vec());
-        Ok(Some(dir.join(name.to_path_buf())))
+        // Joined whole, so the new name is checked like the others (on
+        // Windows, one it cannot hold is refused).
+        let mut bytes = dir.as_bytes().to_vec();
+        bytes.push(b'/');
+        bytes.extend_from_slice(name.as_bytes());
+        let path = crate::metarecord::TreePath::from_bytes(bytes);
+        crate::fsentry::join_tree(&self.roots[&repo], &path).map(Some).map_err(CliError::Op)
     }
 
     fn trash(&self, side: Side) -> &TrashDir {

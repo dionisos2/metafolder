@@ -317,8 +317,7 @@ fn retrash(
     };
     let Some(path) = path_of(repo, entity)? else { return Ok(()) };
     // The bytes are the file, and what the trash records.
-    let abs = crate::fsentry::join_tree(&repo.root, &path)
-        .ok_or_else(|| RevertError(format!("{:?} is not a path under the root", path.display())))?;
+    let abs = crate::fsentry::join_tree(&repo.root, &path).map_err(RevertError)?;
     if !crate::fsentry::path_present(&abs) {
         ui.note(&format!("{} is not on disk: nothing to send back to the trash", abs.display()));
         return Ok(());

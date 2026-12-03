@@ -122,10 +122,32 @@ pub fn fs_exists(path: TreePath) -> bool {
     exists(&path)
 }
 
+/// Refuses `path`, a path about to be created, when its last name is one
+/// Windows cannot hold and this is Windows (doc "Platform"): created anyway,
+/// it would reach a device, a stream of another file, or the name without
+/// its trailing dot. The folders it goes in exist already, so only the last
+/// name is new.
+fn new_name(path: &Path) -> Result<(), String> {
+    new_name_on(path, cfg!(windows))
+}
+
+/// [`new_name`], for Windows when `windows`: tested anywhere.
+fn new_name_on(path: &Path, windows: bool) -> Result<(), String> {
+    let Some(name) = path.file_name().filter(|_| windows) else { return Ok(()) };
+    let bytes = metafolder_core::os_bytes::to_bytes(name);
+    match metafolder_core::fsentry::windows_refusal(&bytes) {
+        Some(why) => {
+            Err(format!("{:?} cannot be a file name on Windows: it {why}", name.to_string_lossy()))
+        }
+        None => Ok(()),
+    }
+}
+
 /// Creates a single new directory `path` (its parent must already exist).
 /// Errors if it already exists.
 #[tauri::command]
 pub fn fs_mkdir(path: TreePath) -> Result<(), String> {
+    new_name(&from_handle(&path))?;
     std::fs::create_dir(from_handle(&path))
         .map_err(|e| format!("cannot create directory {path}: {e}"))
 }
@@ -134,6 +156,7 @@ pub fn fs_mkdir(path: TreePath) -> Result<(), String> {
 /// truncates an existing file).
 #[tauri::command]
 pub fn fs_create_file(path: TreePath) -> Result<(), String> {
+    new_name(&from_handle(&path))?;
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -161,6 +184,7 @@ pub fn fs_write_text(path: TreePath, text: String) -> Result<(), String> {
 /// existing `to`.
 #[tauri::command]
 pub fn fs_move(from: TreePath, to: TreePath) -> Result<(), String> {
+    new_name(&from_handle(&to))?;
     if exists(&to) {
         return Err(format!("{to} already exists"));
     }
@@ -172,6 +196,7 @@ pub fn fs_move(from: TreePath, to: TreePath) -> Result<(), String> {
 /// place. Refuses to overwrite an existing `to`.
 #[tauri::command]
 pub fn fs_copy(from: TreePath, to: TreePath) -> Result<(), String> {
+    new_name(&from_handle(&to))?;
     if exists(&to) {
         return Err(format!("{to} already exists"));
     }
@@ -294,6 +319,21 @@ mod tests {
         std::fs::write(&file, b"keep").unwrap();
         assert!(fs_create_file(to_handle(&file)).is_err());
         assert_eq!(std::fs::read(&file).unwrap(), b"keep");
+    }
+
+    /// A new name Windows cannot hold is refused there before anything is
+    /// written — `notes:old` would land in a stream of `notes`, `CON` on the
+    /// console — and taken as it is elsewhere.
+    #[test]
+    fn test_a_new_name_windows_cannot_hold_is_refused_there() {
+        for bad in ["/d/CON", "/d/notes:old.txt", "/d/draft.", "/d/a?b"] {
+            let err = new_name_on(Path::new(bad), true).unwrap_err();
+            assert!(err.contains("Windows"), "{err}");
+            assert_eq!(new_name_on(Path::new(bad), false), Ok(()));
+        }
+        assert_eq!(new_name_on(Path::new("/d/song.mp3"), true), Ok(()));
+        // Only the new name: the folders it goes in exist already.
+        assert_eq!(new_name_on(Path::new("/CON./song.mp3"), true), Ok(()));
     }
 
     #[test]

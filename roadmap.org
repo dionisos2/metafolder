@@ -43,10 +43,12 @@ usable program: what follows is what they do not cover.
 
 *** Names and paths
 - case-insensitive filesystems (doc "Case sensitivity");
-- names Windows refuses — =CON=, =NUL.txt=, =:=, =<>"|?*=, a trailing dot
-  or space, bytes that are no WTF-8 (a latin-1 name; doc "Tree names") —
-  arriving from a Linux side: what a sync, a trash restore, =mf
-  mv= and a GUI rename do with one (fail and say so, at least);
+- names Windows cannot hold are refused by the clients that write files
+  (doc "Tree names", "Names Windows cannot hold"); the daemon still opens
+  one from the store where it only reads — the reconcile's question whether
+  a node it did not meet is gone, the hash worker — and a =\= in it is a
+  separator there, so =a\..\..\x= reads outside the root: =RelPath::to_abs=
+  should refuse it too (fallible, about thirty callers);
 - paths longer than 260 characters (the =\\?\= prefix): a resolved root is
   written without it when it can be (doc "Platform"); a deeper path past the
   limit, opened with it, is left (doc "Platform open questions").

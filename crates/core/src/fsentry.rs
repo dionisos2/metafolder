@@ -79,18 +79,9 @@ pub(crate) fn simplify_verbatim(path: &str) -> Option<String> {
     if plain.encode_utf16().count() >= MAX_PATH || plain.contains('/') {
         return None;
     }
-    let reserved = |name: &str| {
-        let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
-        matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-            || ((stem.starts_with("COM") || stem.starts_with("LPT"))
-                && stem.len() == 4
-                && stem.as_bytes()[3].is_ascii_digit()
-                && stem.as_bytes()[3] != b'0')
-    };
-    let ordinary =
-        plain.split('\\').skip(1).filter(|n| !n.is_empty()).all(|name| {
-            name != "." && name != ".." && !name.ends_with(['.', ' ']) && !reserved(name)
-        });
+    let ordinary = plain.split('\\').skip(1).filter(|n| !n.is_empty()).all(|name| {
+        name != "." && name != ".." && !name.ends_with(['.', ' ']) && !is_device_name(name)
+    });
     ordinary.then_some(plain)
 }
 
@@ -116,19 +107,110 @@ pub fn join_rel(root: &Path, rel: &str) -> Option<std::path::PathBuf> {
 
 /// [`join_rel`] for a path held as its exact bytes, as the daemon gives one
 /// (doc "Tree names"): `root` joined with each name of `rel` — never through
-/// a displayed text, which names no file when a name is not UTF-8.
-pub fn join_tree(root: &Path, rel: &crate::metarecord::TreePath) -> Option<std::path::PathBuf> {
+/// a displayed text, which names no file when a name is not UTF-8. The error
+/// says why: a name that is no path component, or, on Windows, one it cannot
+/// hold ([`windows_refusal`]) — a sync, a revert, a restore fail there rather
+/// than write to a device, a stream or another file.
+pub fn join_tree(
+    root: &Path,
+    rel: &crate::metarecord::TreePath,
+) -> Result<std::path::PathBuf, String> {
+    join_tree_on(root, rel, cfg!(windows))
+}
+
+/// [`join_tree`] without the names only Windows refuses.
+fn join_tree_any(
+    root: &Path,
+    rel: &crate::metarecord::TreePath,
+) -> Result<std::path::PathBuf, String> {
     let mut out = root.to_path_buf();
     for (i, name) in rel.names().iter().enumerate() {
         if i == 0 && name.is_empty() {
             continue; // the filesystem forest's root, named ""
         }
         if !name.is_component(false) {
-            return None;
+            return Err(format!("{:?} is not a path under the root", rel.display()));
         }
         out.push(crate::metarecord::TreePath::from_bytes(name.as_bytes().to_vec()).to_path_buf());
     }
-    Some(out)
+    Ok(out)
+}
+
+/// Whether Windows reserves `name` for a device — `CON`, `PRN`, `AUX`, `NUL`,
+/// `COM1`–`COM9`, `LPT1`–`LPT9` (the superscripts `¹²³` too), in any case and
+/// with any extension: `NUL.txt` opens the device, not a file.
+fn is_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
+    let port = |prefix: &str| {
+        stem.strip_prefix(prefix).is_some_and(|n| {
+            matches!(
+                n,
+                "1" | "2"
+                    | "3"
+                    | "4"
+                    | "5"
+                    | "6"
+                    | "7"
+                    | "8"
+                    | "9"
+                    | "\u{b9}"
+                    | "\u{b2}"
+                    | "\u{b3}"
+            )
+        })
+    };
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || port("COM") || port("LPT")
+}
+
+/// Why Windows cannot hold `name` (one path component, at its bytes) as a
+/// file name, or `None` when it can. Opened there anyway, such a name reaches
+/// something else: a device (`CON`, `NUL.txt`), a stream of another file
+/// (`a:b`), the name without its trailing dot or space, a separator (`\\`).
+/// The bytes of a Windows name are WTF-8 ([`crate::os_bytes`]), so bytes that
+/// are not — a latin-1 name — name no file there. Pure, so tested anywhere.
+pub fn windows_refusal(name: &[u8]) -> Option<String> {
+    let Some(units) = crate::os_bytes::wide_from_wtf8(name) else {
+        return Some("holds bytes that are not text".into());
+    };
+    if let Some(&unit) = units.iter().find(|u| **u < 0x20) {
+        return Some(format!("holds a control character (U+{unit:04X})"));
+    }
+    if let Some(c) = units.iter().find_map(|u| {
+        char::from_u32(u32::from(*u))
+            .filter(|c| matches!(c, '<' | '>' | ':' | '"' | '\\' | '|' | '?' | '*'))
+    }) {
+        return Some(format!("holds {c:?}"));
+    }
+    match units.last() {
+        Some(0x2E) => return Some("ends with a dot".into()),
+        Some(0x20) => return Some("ends with a space".into()),
+        _ => {}
+    }
+    // A device name is ASCII: an unpaired surrogate is never one.
+    if std::str::from_utf8(name).is_ok_and(is_device_name) {
+        return Some("is a device name".into());
+    }
+    None
+}
+
+/// [`join_tree`], refusing the names Windows cannot hold when `windows`.
+pub(crate) fn join_tree_on(
+    root: &Path,
+    rel: &crate::metarecord::TreePath,
+    windows: bool,
+) -> Result<std::path::PathBuf, String> {
+    if windows {
+        for name in rel.names() {
+            if let Some(why) = windows_refusal(name.as_bytes()).filter(|_| !name.is_empty()) {
+                return Err(format!(
+                    "{:?} cannot be a file on Windows: {:?} {why}",
+                    rel.display(),
+                    name.display()
+                ));
+            }
+        }
+    }
+    join_tree_any(root, rel)
 }
 
 /// The inverse of [`join_tree`]: the repository path of `abs` under `root`
@@ -216,16 +298,81 @@ mod tests {
     fn join_tree_keeps_the_exact_bytes_and_stays_under_the_root() {
         use crate::metarecord::TreePath;
         let root = Path::new("/repo");
-        assert_eq!(join_tree(root, &TreePath::from("")), Some(root.to_path_buf()));
-        assert_eq!(join_tree(root, &TreePath::from("/a/b.txt")), Some(root.join("a/b.txt")));
-        assert_eq!(join_tree(root, &TreePath::from("/a/../b")), None);
-        assert_eq!(join_tree(root, &TreePath::from("/a//b")), None, "an empty name");
+        assert_eq!(join_tree(root, &TreePath::from("")), Ok(root.to_path_buf()));
+        assert_eq!(join_tree(root, &TreePath::from("/a/b.txt")), Ok(root.join("a/b.txt")));
+        assert!(join_tree(root, &TreePath::from("/a/../b")).is_err());
+        assert!(join_tree(root, &TreePath::from("/a//b")).is_err(), "an empty name");
         #[cfg(unix)]
         {
             use std::os::unix::ffi::OsStrExt;
             let got = join_tree(root, &TreePath::from_bytes(b"/caf\xe9".to_vec())).unwrap();
             assert_eq!(got.as_os_str().as_bytes(), b"/repo/caf\xe9");
         }
+    }
+
+    /// What Windows cannot hold as a file name (doc "Platform"): opened
+    /// there, a device name reaches the device, `a:b` a stream of `a`, a
+    /// trailing dot or space is dropped (another file), and `\\` is a
+    /// separator — `a\\..\\..\\x` would leave the root.
+    #[test]
+    fn windows_refuses_the_names_it_cannot_hold() {
+        use super::windows_refusal as r;
+        let ordinary: [&[u8]; 11] = [
+            b"song.mp3",
+            b"console",
+            b"CON1",
+            b"COM0",
+            b"LPT",
+            b".hidden",
+            b"a b",
+            "vid\u{e9}o.mp4".as_bytes(),
+            b"nul-ish.txt",
+            b"a..b",
+            b"a\xED\xA0\x80", // an unpaired surrogate: a legal NTFS name
+        ];
+        for name in ordinary {
+            assert_eq!(r(name), None, "{:?}", String::from_utf8_lossy(name));
+        }
+        let refused: [&[u8]; 20] = [
+            b"CON",
+            b"con",
+            b"NUL.txt",
+            b"nul.tar.gz",
+            b"COM1",
+            b"lpt9.log",
+            "COM\u{b9}".as_bytes(),
+            b"PRN",
+            b"AUX.mp3",
+            b"a:b",
+            b"a<b",
+            b"a>b",
+            b"a\"b",
+            b"a|b",
+            b"a?b",
+            b"a*b",
+            b"a\\b",
+            b"a\x01b",
+            b"name.",
+            b"name ",
+        ];
+        for name in refused {
+            assert!(r(name).is_some(), "{:?}", String::from_utf8_lossy(name));
+        }
+        assert!(r(b"caf\xE9.mp4").is_some(), "latin-1: no UTF-16 name");
+    }
+
+    /// A repository path with a name Windows cannot hold is refused there,
+    /// naming it — and joined as ever elsewhere.
+    #[test]
+    fn join_tree_refuses_on_windows_a_name_it_cannot_hold() {
+        use crate::metarecord::TreePath;
+        let root = Path::new("/repo");
+        for bad in ["/a/CON", "/a\\..\\..\\x", "/notes:old.txt", "/dir./f"] {
+            let err = join_tree_on(root, &TreePath::from(bad), true).unwrap_err();
+            assert!(err.contains("Windows"), "{err}");
+            assert_eq!(join_tree_on(root, &TreePath::from(bad), false), Ok(root.join(&bad[1..])));
+        }
+        assert_eq!(join_tree_on(root, &TreePath::from("/a/b"), true), Ok(root.join("a/b")));
     }
 
     #[test]
@@ -242,7 +389,7 @@ mod tests {
             let abs = root.join(std::ffi::OsStr::from_bytes(b"d/caf\xe9"));
             let rel = tree_path_under(root, &abs).unwrap();
             assert_eq!(rel.as_bytes(), b"/d/caf\xe9");
-            assert_eq!(join_tree(root, &rel), Some(abs));
+            assert_eq!(join_tree(root, &rel), Ok(abs));
         }
     }
 
