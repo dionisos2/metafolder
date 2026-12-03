@@ -67,8 +67,9 @@ paired, and a move delivered as a removal and a creation paired by stat,
 identity and birth time (doc "Event semantics"). Left:
 - a volume mounted in a folder beneath the root is not followed (no mount
   table off Linux; doc "Mount point detection");
-- =ReadDirectoryChangesW='s buffer overflows on a burst (a large copy): what
-  notify reports then, and whether the rescan it calls for happens.
+- =ReadDirectoryChangesW='s buffer overflowing on a burst (a large copy):
+  =notify= 9 flags it =Rescan= and the daemon announces the gap (doc "Watch
+  sources and regimes"), read in the code — to be seen on Windows.
 
 *** The GUI and the daemon run for real
 Nothing has run on Windows but the test binaries:

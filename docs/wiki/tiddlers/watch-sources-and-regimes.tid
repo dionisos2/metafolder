@@ -67,9 +67,10 @@ reconnection (a flaky socket would fire one per blink).
 The `notify` sources lose events the same way — inotify's queue
 (`max_queued_events`), `ReadDirectoryChangesW`'s buffer on a burst such as a large
 copy — and say so by an event flagged `Rescan`, naming no path: it is announced by
-the same diagnostic, and closed by hand the same way. `notify` 8 swallows the
-Windows overflow (a completion of zero bytes is read as no event, and
-`ERROR_NOTIFY_ENUM_DIR` silently ends the watch); `notify` 9 flags it.
+the same diagnostic, and closed by hand the same way. Hence `notify` 9 at least:
+`notify` 8 swallowed the Windows overflow (a completion of zero bytes read as no
+event, `ERROR_NOTIFY_ENUM_DIR` silently ending the watch) with a buffer of 16 KiB,
+where 9 flags it, with 64 KiB.
 
 !! Renames
 
