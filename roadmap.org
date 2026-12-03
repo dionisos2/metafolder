@@ -37,27 +37,85 @@ one is kept; a video's is checked on Windows.
 
 
 ** 2. Behaviour that must be adapted, not only compiled
+The Windows run is green since 3 December 2026 (=2230526c=: 3103 tests, then
+the 108 of the timing pass, the real watcher included). Green tests are not a
+usable program: what follows is what they do not cover.
+
+*** Names and paths
 - names kept as exact bytes (doc "Tree names") against Windows' UTF-16 names;
 - case-insensitive filesystems (doc "Case sensitivity");
+- names Windows refuses — =CON=, =NUL.txt=, =:=, =<>"|?*=, a trailing dot
+  or space — arriving from a Linux side: what a sync, a trash restore, =mf
+  mv= and a GUI rename do with one (fail and say so, at least);
 - paths longer than 260 characters (the =\\?\= prefix): a resolved root is
   written without it when it can be (doc "Platform"); a deeper path past the
-  limit, opened with it, is left;
-- LMDB on Windows sizes the data file to the whole map at once;
-- the repository lock (=flock= → =LockFileEx=, doc "The repository lock"),
-  the free-space probe (=statvfs= → =GetDiskFreeSpaceEx=);
-- the watcher: built — the tree source, =notify= registering the root
-  recursively (=ReadDirectoryChangesW=), coverage regime, no budget, and a
-  rename's two halves paired (doc "Watch sources and regimes"); a volume
-  mounted in a folder beneath the root is not followed.
+  limit, opened with it, is left (doc "Platform open questions").
+
+*** The store and the repository
+- LMDB on Windows sizes the data file to the whole map at once: measure what
+  a new repository costs on disk, and what growing the map does;
+- the repository lock (=flock= → =LockFileEx=, doc "The repository lock");
+- the free-space probe (=statvfs= → =GetDiskFreeSpaceEx=): off Unix the map
+  grows by its default room;
+- holding a repository in memory is refused off Linux (no tmpfs; doc
+  "Holding a repository in memory"): say so where it is offered, or find a
+  Windows equivalent (a RAM disk is not standard).
+
+*** Files and identity
+- =same_file= (=daemon/src/repo.rs=) compares size and mtime off Unix, and
+  sync's =core/src/sync/content.rs= says "not the same file": both could use
+  the Windows identity =fs_meta= now reads (volume serial and file id);
+- the root's identity (=state.rs= =root_identity_of=) is =None= off Unix, so
+  a root replaced while the daemon was stopped is not noticed (doc "When the
+  root moves") — the same identity would do;
+- reading the identity opens each entry on Windows: measure a reconcile of a
+  large tree there against one without it;
+- macOS: =stable_device= trusts every filesystem off Linux, but =msdos= and
+  =exfat= volumes there number files by position too — check them by
+  =statfs='s =f_fstypename=.
+
+*** The watcher
+Built: the tree source, =notify= registering the root recursively
+(=ReadDirectoryChangesW=), coverage regime, no budget; a rename's two halves
+paired, and a move delivered as a removal and a creation paired by stat,
+identity and birth time (doc "Event semantics"). Left:
+- a volume mounted in a folder beneath the root is not followed (no mount
+  table off Linux; doc "Mount point detection");
+- =ReadDirectoryChangesW='s buffer overflows on a burst (a large copy): what
+  notify reports then, and whether the rescan it calls for happens.
+
+*** The GUI and the daemon run for real
+Nothing has run on Windows but the test binaries:
+- the GUI under WebView2 — its frame sandbox and =blob:= worker (section 1),
+  a video's poster, the desktop trash (the =trash= crate's Recycle Bin), the
+  file actions (=open=, reveal);
+- the workspace shell is refused off Unix (doc "shell panel"): a PowerShell or
+  =cmd= one, or keep it refused;
+- the shipped scripts are bash (doc "Running shipped scripts"): Git Bash, WSL,
+  or ports;
+- installing: how the daemon starts with the session (a Windows service, a
+  login task), where the binaries go, an installer;
+- =gui-e2e.sh= and the bench do not run on Windows.
 
 Testing needs Windows: =.github/workflows/windows.yml= runs the workspace's
 tests on a =windows-latest= runner, run by hand (agreed 2 December 2026:
-public repository, so free, but kept sober). Pushing to =origin2= stays the
-user's call each time.
+public repository, so free, but kept sober), the timing pass included. Pushing
+to =origin2= stays the user's call each time.
 
 ** 3. macOS
 The same questions, plus the Unicode normalisation of names (HFS+ stores NFD,
-APFS compares normalisation-insensitively); a =macos-latest= runner.
+APFS compares normalisation-insensitively; doc "Platform open questions"), the
+FAT-family identity above; a =macos-latest= runner.
+
+** 4. Found on the way, every platform
+- the reconcile could re-link a move made while the daemon was stopped by
+  =mfr_inode=, as the watcher now does (proposed to the user, 2 December
+  2026: later, if wanted) — today it is an orphan and a new record, which
+  =mf orphan relink= matches by hashing;
+- compaction folds "Create a, Rename a→b" into "Create b": when a reconcile
+  recorded =a= while its creation was still buffered, the rename is lost and
+  =a='s record orphaned (seen in the Windows tests, which now wait for a quiet
+  watcher; rare by hand).
 
 * Storage: what is left after the dense id work
 The invariant "a record keeps its dense id between two reindexes" is built (doc
