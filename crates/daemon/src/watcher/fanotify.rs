@@ -45,12 +45,7 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long between reconnection attempts once the stream has died.
 const RECONNECT_DELAY: Duration = Duration::from_secs(2);
 
-/// What closes a gap in the stream, as a diagnostic says it: what a daemon
-/// that was down does. A reconcile picks up the new files, but follows a move
-/// only on a full hash (most files have none: it offers a candidate) and never
-/// writes `nothing` — what moved or went is the orphan scan's (doc "Orphans").
-const CLOSE_THE_GAP: &str = "run `mf reconcile` to pick up the new files, then \
-                             `mf orphan detect` for those moved or deleted meanwhile";
+use super::CLOSE_THE_GAP;
 
 pub(crate) struct Source {
     // The connection lives on the client thread, which carries the

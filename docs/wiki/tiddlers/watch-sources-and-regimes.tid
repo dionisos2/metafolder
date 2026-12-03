@@ -64,6 +64,13 @@ watcher tracked does not have, so a lost rename comes back as a ''candidate'' to
 not after an overflow (it comes from load, a reconcile would add to it), not after a
 reconnection (a flaky socket would fire one per blink).
 
+The `notify` sources lose events the same way — inotify's queue
+(`max_queued_events`), `ReadDirectoryChangesW`'s buffer on a burst such as a large
+copy — and say so by an event flagged `Rescan`, naming no path: it is announced by
+the same diagnostic, and closed by hand the same way. `notify` 8 swallows the
+Windows overflow (a completion of zero bytes is read as no event, and
+`ERROR_NOTIFY_ENUM_DIR` silently ends the watch); `notify` 9 flags it.
+
 !! Renames
 
 `notify` correlates the two halves of a rename inside the watched tree into one

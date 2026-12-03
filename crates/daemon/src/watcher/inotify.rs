@@ -712,22 +712,44 @@ pub(crate) fn notify_watcher(
     let cb_repo = repo.uuid();
     let mut renames = crate::watcher::UntrackedRenames::default();
     notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        // Runs on notify's event-loop thread: translate and hand off, never
-        // block (see the module documentation).
-        match res {
-            Ok(event) => {
-                let event = renames.tag(event);
-                let events = crate::watcher::translate(&cb_root, &cb_internal, event);
-                if !events.is_empty() {
-                    let _ = tx.send(events); // The ingest thread is gone: unloaded.
-                }
-            }
-            Err(err) => {
-                crate::diagnostics::error_for("watcher", format!("backend error: {err}"), cb_repo)
-            }
-        }
+        deliver(res, &cb_root, &cb_internal, cb_repo, &mut renames, &tx);
     })
     .context("Failed to create the filesystem watcher")
+}
+
+/// Handles what notify delivers. Runs on notify's event-loop thread:
+/// translate and hand off, never block (see the module documentation).
+fn deliver(
+    res: notify::Result<notify::Event>,
+    root: &Path,
+    internal: &crate::untracked::Untracked,
+    repo: uuid::Uuid,
+    renames: &mut crate::watcher::UntrackedRenames,
+    tx: &std::sync::mpsc::Sender<Vec<(FsEvent, Option<i64>)>>,
+) {
+    match res {
+        // Events were lost — inotify's queue overflowed, or
+        // `ReadDirectoryChangesW`'s buffer — and the flag names no path. As
+        // the broker's overflow: announced, and closed by hand (doc "Watch
+        // sources and regimes").
+        Ok(event) if event.need_rescan() => crate::diagnostics::error_for(
+            "watcher",
+            format!(
+                "changes were lost ({} could not keep up): {}",
+                platform_backend_name(),
+                crate::watcher::CLOSE_THE_GAP
+            ),
+            repo,
+        ),
+        Ok(event) => {
+            let event = renames.tag(event);
+            let events = crate::watcher::translate(root, internal, event);
+            if !events.is_empty() {
+                let _ = tx.send(events); // The ingest thread is gone: unloaded.
+            }
+        }
+        Err(err) => crate::diagnostics::error_for("watcher", format!("backend error: {err}"), repo),
+    }
 }
 
 impl crate::watcher::Source for Source {
@@ -817,7 +839,7 @@ impl crate::watcher::Source for Source {
 mod tests {
     use super::{
         budget_cap, budget_report, compute_watched_dirs_timed, compute_watched_dirs_within,
-        is_watch_budget_exhausted,
+        deliver, is_watch_budget_exhausted,
     };
     use crate::forest::Forest;
     use crate::log::Writer;
@@ -1196,5 +1218,31 @@ mod tests {
         f.mark_exceeded("/big/enc", false);
         let want: HashSet<PathBuf> = [f.root.join("big/enc"), f.root.join("big/enc/inner")].into();
         assert_eq!(f.watched_within(&["big/enc"]), want);
+    }
+
+    /// notify flags a lost stretch of events with `Rescan` — inotify's queue
+    /// overflowing, `ReadDirectoryChangesW`'s buffer — and names no path: no
+    /// event comes of it, but the gap is announced, never swallowed, with
+    /// what closes it (doc "Watch sources and regimes").
+    #[test]
+    fn test_a_rescan_is_announced_never_swallowed() {
+        use notify::event::{EventKind, Flag};
+        let repo = uuid::Uuid::new_v4();
+        let root = PathBuf::from("/r");
+        let internal = crate::untracked::Untracked::new(root.join(".metafolder/internal"));
+        let mut renames = crate::watcher::UntrackedRenames::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let event = notify::Event::new(EventKind::Other).set_flag(Flag::Rescan);
+        deliver(Ok(event), &root, &internal, repo, &mut renames, &tx);
+
+        assert!(rx.try_recv().is_err(), "no event comes of it");
+        let said: Vec<_> = crate::diagnostics::read(0, usize::MAX)
+            .entries
+            .into_iter()
+            .filter(|d| d.repo.as_deref() == Some(repo.as_simple().to_string().as_str()))
+            .collect();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(said[0].level, crate::diagnostics::Level::Error);
+        assert!(said[0].message.contains("mf reconcile"), "{}", said[0].message);
     }
 }

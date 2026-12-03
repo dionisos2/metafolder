@@ -122,6 +122,13 @@ pub(crate) trait Source: Send + Sync {
 /// stream without waiting for it to end.
 const MAX_INGEST_BATCH: usize = 4096;
 
+/// What closes a gap in the stream, as a diagnostic says it: what a daemon
+/// that was down does. A reconcile picks up the new files, but follows a move
+/// only on a full hash (most files have none: it offers a candidate) and never
+/// writes `nothing` — what moved or went is the orphan scan's (doc "Orphans").
+pub(crate) const CLOSE_THE_GAP: &str = "run `mf reconcile` to pick up the new files, then \
+                             `mf orphan detect` for those moved or deleted meanwhile";
+
 /// A filesystem mounted beneath the root that the fanotify broker cannot
 /// cover (doc "Uncovered mounts"): watched with inotify, inside it only.
 #[derive(Debug, Clone, PartialEq, Eq)]
