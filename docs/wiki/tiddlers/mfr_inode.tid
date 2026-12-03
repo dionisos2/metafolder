@@ -18,7 +18,8 @@ It is ''absent where the filesystem keeps no stable identity'': FAT and exFAT nu
 file by where its directory entry lies, so a move between directories changes it, and
 an identity that changes would split the very move it is there to pair. Windows
 records it on NTFS and ReFS only; Linux on every filesystem but the FAT family's
-drivers (`vfat`, `msdos`, `exfat`). The filesystem's type is asked once per device.
+drivers (`vfat`, `msdos`, `exfat`); macOS on every one but `msdos` and `exfat`, by
+`statfs`'s `f_fstypename`. The filesystem's type is asked once per device.
 Without it, a move is paired on the stat and the name, as before ([[Event semantics]]).
 
 A repository from before December 2026

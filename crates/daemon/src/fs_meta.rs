@@ -136,7 +136,34 @@ fn stable_device(path: &Path, meta: &std::fs::Metadata) -> bool {
     stable
 }
 
-#[cfg(all(unix, not(target_os = "linux")))]
+/// Whether the filesystem holding `path` keeps an entry's number across a
+/// move, asked once per device, by the filesystem's name.
+#[cfg(target_os = "macos")]
+fn stable_device(path: &Path, meta: &std::fs::Metadata) -> bool {
+    use std::collections::HashMap;
+    use std::os::unix::fs::MetadataExt;
+    use std::sync::{Mutex, OnceLock};
+    static STABLE: OnceLock<Mutex<HashMap<u64, bool>>> = OnceLock::new();
+    let cache = STABLE.get_or_init(Default::default);
+    if let Some(stable) = cache.lock().ok().and_then(|c| c.get(&meta.dev()).copied()) {
+        return stable;
+    }
+    // statfs follows a symlink: its directory is on its device.
+    let probe = if meta.file_type().is_symlink() { path.parent() } else { Some(path) };
+    let Some(stat) = probe.and_then(|p| rustix::fs::statfs(p).ok()) else {
+        return false; // Unknown: not recorded this time, asked again next.
+    };
+    // A NUL-terminated name of at most MFSTYPENAMELEN bytes.
+    let name: Vec<u8> =
+        stat.f_fstypename.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
+    let stable = macos_identity_is_stable(&String::from_utf8_lossy(&name));
+    if let Ok(mut cache) = cache.lock() {
+        cache.insert(meta.dev(), stable);
+    }
+    stable
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 fn stable_device(_path: &Path, _meta: &std::fs::Metadata) -> bool {
     true
 }
@@ -148,6 +175,14 @@ fn linux_identity_is_stable(magic: u64) -> bool {
     const MSDOS_SUPER_MAGIC: u64 = 0x4d44; // vfat and msdos
     const EXFAT_SUPER_MAGIC: u64 = 0x2011_BAB0;
     !matches!(magic, MSDOS_SUPER_MAGIC | EXFAT_SUPER_MAGIC)
+}
+
+/// A macOS filesystem keeps an inode number across a move, but for the FAT
+/// family's (`msdos` for FAT12, 16 and 32, and `exfat`), which number a file
+/// by where its directory entry lies, as on Linux.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn macos_identity_is_stable(filesystem: &str) -> bool {
+    !matches!(filesystem, "msdos" | "exfat")
 }
 
 /// The entry's identity — the volume's serial and the file's 128-bit id,
@@ -245,6 +280,10 @@ mod tests {
         assert!(linux_identity_is_stable(0x9123_683E)); // btrfs
         assert!(!linux_identity_is_stable(0x4d44)); // vfat, msdos
         assert!(!linux_identity_is_stable(0x2011_BAB0)); // exfat
+        assert!(macos_identity_is_stable("apfs"));
+        assert!(macos_identity_is_stable("hfs"));
+        assert!(!macos_identity_is_stable("msdos")); // FAT12, 16 and 32
+        assert!(!macos_identity_is_stable("exfat"));
     }
 
     fn field<'a>(fields: &'a [Field], name: &str) -> Option<&'a Value> {

@@ -57,9 +57,6 @@ usable program: what follows is what they do not cover.
 *** Files and identity
 - reading the identity opens each entry on Windows: measure a reconcile of a
   large tree there against one without it;
-- macOS: =stable_device= trusts every filesystem off Linux, but =msdos= and
-  =exfat= volumes there number files by position too — check them by
-  =statfs='s =f_fstypename=.
 
 *** The watcher
 Built: the tree source, =notify= registering the root recursively
@@ -92,8 +89,8 @@ to =origin2= stays the user's call each time.
 
 ** 3. macOS
 The same questions, plus the Unicode normalisation of names (HFS+ stores NFD,
-APFS compares normalisation-insensitively; doc "Platform open questions"), the
-FAT-family identity above; a =macos-latest= runner. Holding a repository in
+APFS compares normalisation-insensitively; doc "Platform open questions"); a
+=macos-latest= runner. Holding a repository in
 memory is allowed on every Unix, but macOS has no =/dev/shm=: its default
 =memory-dir= fails, with an error that does not say why (refuse it there as
 off Unix, or point it at a RAM disk the user made).

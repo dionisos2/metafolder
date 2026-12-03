@@ -11,7 +11,7 @@ directory ([[Reserved fields]] has the full list). Their availability varies:
 |`mfr_type`, `mfr_size`, `mfr_mtime` |yes |yes |yes |
 |`mfr_btime` |if the filesystem supports it (`statx`) |yes (`st_birthtime`) |yes (`ftCreationTime`) |
 |`mfr_permissions`, `mfr_uid`, `mfr_gid` |yes |yes |never written |
-|`mfr_inode`, `mfr_links` |yes, not on FAT/exFAT |yes |on NTFS and ReFS (one open per entry) |
+|`mfr_inode`, `mfr_links` |yes, not on FAT/exFAT |yes, not on FAT/exFAT |on NTFS and ReFS (one open per entry) |
 |`mfr_mount` |yes |yes, without identity |never written |
 
 * The Unix-only fields stay ''unknown'' on Windows; a repository written on Unix and later watched on Windows keeps the Unix values untouched (they are simply not refreshed).
