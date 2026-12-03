@@ -109,7 +109,7 @@ pub mod iso_ms {
 pub struct TreeName(Vec<u8>);
 
 impl TreeName {
-    /// The name from its exact bytes (a `std::os::unix::ffi::OsStrExt` slice).
+    /// The name from its exact bytes ([`crate::os_bytes::to_bytes`] of a file name).
     pub fn from_bytes(bytes: impl Into<Vec<u8>>) -> Self {
         Self(bytes.into())
     }
@@ -347,29 +347,13 @@ impl TreePath {
     /// gave (a revert plan's moves). A repository path goes through
     /// [`crate::fsentry::join_tree`], which keeps it under the root.
     pub fn to_path_buf(&self) -> std::path::PathBuf {
-        #[cfg(unix)]
-        {
-            use std::os::unix::ffi::OsStrExt;
-            std::ffi::OsStr::from_bytes(&self.0).into()
-        }
-        #[cfg(not(unix))]
-        {
-            std::path::PathBuf::from(self.display().into_owned())
-        }
+        crate::os_bytes::from_bytes(&self.0).into()
     }
 
     /// The path these bytes of the disk are — the inverse of
     /// [`Self::to_path_buf`].
     pub fn from_path(path: &std::path::Path) -> Self {
-        #[cfg(unix)]
-        {
-            use std::os::unix::ffi::OsStrExt;
-            Self(path.as_os_str().as_bytes().to_vec())
-        }
-        #[cfg(not(unix))]
-        {
-            Self(path.to_string_lossy().into_owned().into_bytes())
-        }
+        Self(crate::os_bytes::to_bytes(path.as_os_str()))
     }
 
     /// The names, the root's first (`""` for the filesystem root).

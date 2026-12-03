@@ -104,23 +104,11 @@ impl RelPath {
 
     /// The absolute path on disk, byte-exact — this is what opens the file.
     pub fn to_abs(&self, root: &Path) -> PathBuf {
-        #[cfg(unix)]
-        {
-            use std::os::unix::ffi::OsStrExt;
-            let mut abs = root.to_path_buf();
-            for component in &self.components {
-                abs.push(std::ffi::OsStr::from_bytes(component.as_bytes()));
-            }
-            abs
+        let mut abs = root.to_path_buf();
+        for component in &self.components {
+            abs.push(metafolder_core::os_bytes::from_bytes(component.as_bytes()));
         }
-        #[cfg(not(unix))]
-        {
-            let mut abs = root.to_path_buf();
-            for component in &self.components {
-                abs.push(component.display().as_ref());
-            }
-            abs
-        }
+        abs
     }
 }
 
@@ -132,21 +120,10 @@ impl From<&str> for RelPath {
     }
 }
 
-/// The exact bytes of a directory entry's name.
-///
-/// On unix that is what the kernel gave us, untouched. Elsewhere there is no
-/// byte view of an `OsStr`, so the lossy text is the best available — a
-/// platform that cannot express the name cannot track it either.
+/// The exact bytes of a directory entry's name: what the kernel gave on unix,
+/// the WTF-8 of its UTF-16 units on Windows ([`metafolder_core::os_bytes`]).
 pub fn file_name_bytes(name: &std::ffi::OsStr) -> Vec<u8> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        name.as_bytes().to_vec()
-    }
-    #[cfg(not(unix))]
-    {
-        name.to_string_lossy().into_owned().into_bytes()
-    }
+    metafolder_core::os_bytes::to_bytes(name)
 }
 
 #[cfg(test)]

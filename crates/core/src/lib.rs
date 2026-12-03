@@ -17,6 +17,7 @@ pub mod ignore;
 pub mod ignore_presets;
 pub mod metarecord;
 pub mod order;
+pub mod os_bytes;
 pub mod progress;
 pub mod query;
 #[cfg(feature = "git")]

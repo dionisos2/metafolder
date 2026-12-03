@@ -16,6 +16,20 @@ The split is forced: an encoding that leaves every valid UTF-8 name unchanged
 nowhere free for an undecodable name. So identity lives in the bytes, and the text is
 not a bijection: a file really named `caf%E9.mp4` shows the same text.
 
+!! Windows names
+
+A Windows name is a sequence of UTF-16 units, and need not be valid UTF-16 either: an
+unpaired surrogate is a legal NTFS name. Its bytes are its ''WTF-8'' encoding
+(`core::os_bytes`): UTF-8 for every valid name, so the bytes and the text are the
+ordinary ones, and the three-byte form of the surrogate for an unpaired one — not
+UTF-8, so it shows escaped (`a%ED%A0%80`). The encoding is a bijection on the units:
+two names Windows tells apart stay two nodes, and each opens its own file, where the
+lossy text would have merged both into U+FFFD.
+
+Bytes that are no WTF-8 — a latin-1 name from a Linux side — name nothing Windows can
+hold. They are opened at their displayed text for now, which may name another file;
+failing instead is left to the port (`roadmap.org`, the names Windows refuses).
+
 !! What a name may be
 
 A name is ''one path component'', in every forest: never `.` or `..`, never empty
