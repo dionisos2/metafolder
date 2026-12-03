@@ -581,6 +581,36 @@ async fn a_repository_loaded_in_memory_says_what_it_holds() {
     assert_eq!(found["total"], 1, "{found}");
 }
 
+/// Off Unix there is no tmpfs to hold a copy in: a load in memory, and the
+/// switch, are refused at once with `400` and the reason `GET /health` gives
+/// (doc "Holding a repository in memory"), and nothing is left loaded.
+#[cfg(not(unix))]
+#[tokio::test]
+async fn holding_in_memory_is_refused_where_there_is_no_tmpfs() {
+    let state = Arc::new(AppState::new(common::settings()));
+    let app = routes::build(state.clone());
+    let root = temp_dir("inmemoryrefused");
+    common::seed_config(&root);
+    let repo = state.init_repo(&root, None, None, false).unwrap().as_simple().to_string();
+    let (_, health) = request(&app, "GET", "/health").await;
+    let reason = health["in_memory_refused"].as_str().expect("a reason").to_string();
+
+    let (st, body) =
+        post(&app, &format!("/repos/{repo}/memory"), serde_json::json!({"in_memory": true})).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], reason.as_str());
+
+    let (st, _) = post(&app, &format!("/repos/{repo}/unload"), Value::Null).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, body) =
+        post(&app, "/repos/load", serde_json::json!({ "root": root.path(), "in_memory": true }))
+            .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], reason.as_str());
+    let (_, repos) = request(&app, "GET", "/repos").await;
+    assert_eq!(repos, serde_json::json!([]), "nothing is left loaded");
+}
+
 #[tokio::test]
 async fn loading_in_memory_a_repository_already_loaded_otherwise_is_refused() {
     // Nothing would be read in: the load of an already loaded repository does

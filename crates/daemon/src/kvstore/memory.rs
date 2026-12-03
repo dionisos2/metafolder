@@ -39,6 +39,17 @@ pub fn default_dir() -> PathBuf {
     std::env::temp_dir().join("metafolder-memory")
 }
 
+/// Why no store can be held in memory on this system, where none can: what
+/// `GET /health` says (`in_memory_refused`), and the refusal of a load in
+/// memory and of the switch, before anything is opened.
+#[cfg(unix)]
+pub const REFUSED: Option<&str> = None;
+
+/// See the other `REFUSED`.
+#[cfg(not(unix))]
+pub const REFUSED: Option<&str> =
+    Some("holding a repository in memory needs a tmpfs, which only Unix has");
+
 /// The file held locked for as long as a copy is in use.
 const HELD: &str = "held.lock";
 
@@ -85,7 +96,7 @@ impl Memory {
         _base: &Path,
         _progress: &dyn Fn(u64, u64),
     ) -> Result<(PathBuf, File)> {
-        bail!("holding a repository in memory needs a tmpfs, which only Unix has")
+        bail!(REFUSED.unwrap_or_default())
     }
 
     /// See the other `copy_in`.

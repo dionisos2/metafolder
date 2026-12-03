@@ -24,7 +24,13 @@ bytes — then the repository works as any other, reading the copy:
 The copies go to `/dev/shm/metafolder-<uid>/` — `memory-dir` in the daemon's
 `[settings]` ([[Daemon configuration]]) — one directory per repository, which takes the
 store's size in RAM for as long as it is held: hold in memory only what fits. A store
-larger than the free room there is refused, at the load or at the switch. A daemon
+larger than the free room there is refused, at the load or at the switch.
+
+Off Unix there is no tmpfs, and a RAM disk is not standard: holding in memory is
+refused there, at once, with `400` and the reason [[GET /health]] gives as
+`in_memory_refused` — by which the [[repos panel]] greys its ''Hold in memory'' and
+''Load in memory'' buttons, the reason in their tooltip. A `[[load]]` entry with
+`in-memory = true` fails its load there the same way. A daemon
 starting removes the copies a crash left: each holds a lock while in use, so another
 daemon's copies stay.
 

@@ -52,9 +52,6 @@ usable program: what follows is what they do not cover.
 - LMDB on Windows: the built library grows =data.mdb= as it fills (no
   =MDB_FIXEDSIZE=), read in its code; measure on Windows what a new
   repository costs on disk, and what growing the map does;
-- holding a repository in memory is refused off Linux (no tmpfs; doc
-  "Holding a repository in memory"): say so where it is offered, or find a
-  Windows equivalent (a RAM disk is not standard).
 
 *** Files and identity
 - reading the identity opens each entry on Windows: measure a reconcile of a
@@ -94,7 +91,10 @@ to =origin2= stays the user's call each time.
 ** 3. macOS
 The same questions, plus the Unicode normalisation of names (HFS+ stores NFD,
 APFS compares normalisation-insensitively; doc "Platform open questions"), the
-FAT-family identity above; a =macos-latest= runner.
+FAT-family identity above; a =macos-latest= runner. Holding a repository in
+memory is allowed on every Unix, but macOS has no =/dev/shm=: its default
+=memory-dir= fails, with an error that does not say why (refuse it there as
+off Unix, or point it at a RAM disk the user made).
 
 ** 4. Found on the way, every platform
 - the reconcile could re-link a move made while the daemon was stopped by

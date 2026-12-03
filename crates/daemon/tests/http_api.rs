@@ -83,6 +83,13 @@ async fn test_health() {
     // The wire-protocol version a client checks for compatibility (doc "The wire protocol version").
     assert_eq!(body["api_version"], json!(metafolder_core::API_VERSION));
     assert_eq!(body["repos"], json!(0));
+    // Whether a repository can be held in memory, and why not where it cannot
+    // (doc "Holding a repository in memory"): a client greys the offer.
+    if cfg!(unix) {
+        assert_eq!(body.get("in_memory_refused"), Some(&Value::Null), "{body}");
+    } else {
+        assert!(body["in_memory_refused"].is_string(), "{body}");
+    }
 }
 
 #[tokio::test]

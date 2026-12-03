@@ -80,6 +80,9 @@ function fakeDaemon() {
     watch,
     calls,
     refuseMemory: null as string | null,
+    // `GET /health`'s `in_memory_refused`: why nothing can be held in memory
+    // on the daemon's system (doc "Holding a repository in memory").
+    memoryRefusedHere: null as string | null,
     request,
   };
 
@@ -90,6 +93,12 @@ function fakeDaemon() {
       // Lost repositories only when asked for (doc "When the root moves").
       const lost = path.includes('lost=true');
       return { status: 200, body: repos.filter((r) => lost || !r.lost) };
+    }
+    if (method === 'GET' && bare === '/health') {
+      return {
+        status: 200,
+        body: { status: 'ok', in_memory_refused: fake.memoryRefusedHere },
+      };
     }
     if (method === 'GET' && bare === '/tasks') return { status: 200, body: tasks.slice() };
     if (method === 'POST' && /^\/repos\/[^/]+\/tasks\/[^/]+\/cancel$/.test(bare)) {
@@ -1297,5 +1306,21 @@ describe('repos panel — known repositories', () => {
     await mount(shadow, api);
     await settle();
     await expect(command(handlers, 'repos:load-known')('nope')).rejects.toThrow(/nope/);
+  });
+
+  test('where the daemon cannot hold a repository in memory, its offers are greyed and say why', async () => {
+    const { api, daemon } = setup({ activeRepo: 'other' });
+    daemon.memoryRefusedHere = 'needs a tmpfs';
+    daemon.repos.push({ repo_uuid: 'r2', name: 'plain', root: '/tmp/b', in_memory: null });
+    daemon.known.push({ ...music });
+    const shadow = shadowForRepos();
+    await mount(shadow, api);
+    await settle();
+
+    const hold = shadow.querySelector<HTMLButtonElement>('#repo-list .repo-memory')!;
+    expect(hold.disabled).toBe(true);
+    expect(hold.title).toContain('needs a tmpfs');
+    expect(loadInMemoryButton(shadow)?.disabled).toBe(true);
+    expect(loadInMemoryButton(shadow)?.title).toContain('needs a tmpfs');
   });
 });

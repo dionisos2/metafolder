@@ -8,7 +8,8 @@ summary: GET /health says the daemon is up and which protocol it speaks; GET /di
 
 ```
 GET /health  →  {"status": "ok", "version": "<crate version>",
-                 "api_version": <n>, "repos": <loaded repositories>}
+                 "api_version": <n>, "repos": <loaded repositories>,
+                 "in_memory_refused": null | "<why not>"}
 ```
 
 Enough to confirm the daemon, its build and its repositories in one call.
@@ -16,6 +17,10 @@ Enough to confirm the daemon, its build and its repositories in one call.
 from the crate version: the GUI compares it with its own and shows an
 "incompatible daemon" banner on a mismatch ([[Connection to the daemon]]; when it moves: [[The wire protocol version]]). Like every route, it needs the
 session token.
+
+`in_memory_refused` says why no repository can be held in memory on the daemon's
+system — off Unix, where there is no tmpfs —, `null` where one can
+([[Holding a repository in memory]]): the [[repos panel]] greys its offers by it.
 
 !! The diagnostics feed
 

@@ -172,6 +172,26 @@ export async function mount(root, metafolder) {
     }
   }
 
+  /** @type {Promise<string|null>|null} */
+  let memoryRefusedOnce = null;
+  /**
+   * Why the daemon can hold no repository in memory on its system, or null
+   * (`GET /health`, doc "Holding a repository in memory"): what greys the
+   * offers. Asked once, as the system does not change; a daemon that does not
+   * answer is taken to hold, and refuses by itself if it cannot.
+   * @returns {Promise<string|null>}
+   */
+  function memoryRefused() {
+    memoryRefusedOnce ??= daemon
+      .call('GET', '/health')
+      .then((health) => /** @type {{in_memory_refused?: string|null}} */ (health)?.in_memory_refused ?? null)
+      .catch(() => null);
+    return memoryRefusedOnce;
+  }
+  /** The last answer of {@link memoryRefused}, for the rows drawn after it.
+   *  @type {string|null} */
+  let refusedHere = null;
+
   /** How `repos:load` loads (doc "Holding a repository in memory"). */
   const LOAD_MODES = ['on-disk', 'in-memory'];
 
@@ -307,7 +327,11 @@ export async function mount(root, metafolder) {
               {
                 class: 'repo-load-memory',
                 type: 'button',
-                title: 'Load this repository with its store held in memory',
+                disabled: refusedHere !== null,
+                title:
+                  refusedHere !== null
+                    ? `Cannot be held in memory here: ${refusedHere}`
+                    : 'Load this repository with its store held in memory',
                 onclick: () => load(true),
               },
               'Load in memory',
@@ -332,6 +356,7 @@ export async function mount(root, metafolder) {
   }
 
   async function refresh() {
+    refusedHere = await memoryRefused();
     await refreshKnown();
     /** @type {Repo[]} */
     let repos;
@@ -375,10 +400,12 @@ export async function mount(root, metafolder) {
                   {
                     class: 'repo-memory',
                     type: 'button',
-                    disabled: isLoading(repo),
+                    disabled: isLoading(repo) || (!repo.in_memory && refusedHere !== null),
                     title: repo.in_memory
                       ? 'Let go of the copy in memory, and read the store on disk again'
-                      : 'Copy the store into memory, so that no read waits on the disk',
+                      : refusedHere !== null
+                        ? `Cannot be held in memory here: ${refusedHere}`
+                        : 'Copy the store into memory, so that no read waits on the disk',
                     onclick: (/** @type {Event} */ event) => {
                       event.stopPropagation();
                       void toggleMemory(repo).catch((error) =>

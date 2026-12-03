@@ -12,6 +12,9 @@ pub(super) async fn health(State(state): State<Arc<AppState>>) -> Json<serde_jso
         // from `version` (the crate semver), which does not track the contract.
         "api_version": metafolder_core::API_VERSION,
         "repos": state.list_repos(false).len(),
+        // Why no repository can be held in memory here, or null (doc "Holding
+        // a repository in memory"): a client greys what offers it.
+        "in_memory_refused": crate::kvstore::memory::REFUSED,
     }))
 }
 

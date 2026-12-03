@@ -847,6 +847,9 @@ impl RepoState {
     /// Already so, nothing is done. Copying in holds the store — every other
     /// request waits — for as long as the load's `memory` phase would.
     pub fn set_in_memory(&self, on: bool) -> Result<(), ApiError> {
+        if let (true, Some(reason)) = (on, crate::kvstore::memory::REFUSED) {
+            return Err(ApiError::bad_request(reason));
+        }
         let mut conn = metafolder_core::slowlog::timed("wait:conn", || self.conn.lock_recover());
         if on {
             self.read_in(&mut conn, &|_, _| {})?;
@@ -1529,6 +1532,9 @@ impl AppState {
                     let_go(removed);
                 }
             }
+        }
+        if let (true, Some(reason)) = (in_memory, crate::kvstore::memory::REFUSED) {
+            return Err(ApiError::bad_request(reason));
         }
         let opened = repo::load_repository(RepoLocator::Metafolder(metafolder_dir))?;
         let uuid = opened.config.repo_uuid;
