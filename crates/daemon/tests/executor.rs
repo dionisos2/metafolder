@@ -1226,6 +1226,57 @@ fn test_compaction_create_then_rename_creates_at_destination() {
     assert_eq!(op_count(&repo, Some("file_moved")), 0);
 }
 
+/// A reconcile recorded `/a.txt` while its creation was still buffered; the
+/// file was then renamed. The folded creation must move that record, not
+/// create a second one at the destination and leave the first behind.
+#[test]
+fn test_a_creation_folded_into_a_rename_moves_a_record_already_made() {
+    let (repo, root, _) = setup("compact_known");
+    write_file(&root, "a.txt", b"x");
+    // What the reconcile did: the record at the first name.
+    enqueue(&repo, &[FsEvent::Create("/a.txt".into())]);
+    executor::flush_pending(&repo).unwrap();
+    let recorded = resolve(&repo, "/a.txt").expect("recorded at its first name");
+
+    std::fs::rename(root.join("a.txt"), root.join("b.txt")).unwrap();
+    enqueue(
+        &repo,
+        &[FsEvent::Create("/a.txt".into()), FsEvent::Rename("/a.txt".into(), "/b.txt".into())],
+    );
+    executor::flush_pending(&repo).unwrap();
+
+    assert_eq!(resolve(&repo, "/b.txt"), Some(recorded), "the record follows the file");
+    assert!(resolve(&repo, "/a.txt").is_none());
+    assert_eq!(field_value(&repo, recorded, "mfr_path_old"), None, "not orphaned");
+}
+
+/// The same with a directory whose content arrived within the window: the
+/// record moves, and what the directory holds is tracked under its new name.
+#[test]
+fn test_a_directory_folded_into_a_rename_moves_and_tracks_its_content() {
+    let (repo, root, _) = setup("compact_known_dir");
+    std::fs::create_dir(root.join("d")).unwrap();
+    enqueue(&repo, &[FsEvent::Create("/d".into())]);
+    executor::flush_pending(&repo).unwrap();
+    let recorded = resolve(&repo, "/d").expect("recorded at its first name");
+
+    write_file(&root, "d/x.txt", b"x");
+    std::fs::rename(root.join("d"), root.join("e")).unwrap();
+    enqueue(
+        &repo,
+        &[
+            FsEvent::Create("/d".into()),
+            FsEvent::Create("/d/x.txt".into()),
+            FsEvent::Rename("/d".into(), "/e".into()),
+        ],
+    );
+    executor::flush_pending(&repo).unwrap();
+
+    assert_eq!(resolve(&repo, "/e"), Some(recorded));
+    assert!(resolve(&repo, "/e/x.txt").is_some(), "the content is tracked under the new name");
+    assert!(resolve(&repo, "/d").is_none());
+}
+
 #[test]
 fn test_compaction_collapses_repeated_modify() {
     let (repo, root, _) = setup("compact3");

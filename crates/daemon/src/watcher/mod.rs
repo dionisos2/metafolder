@@ -824,7 +824,9 @@ fn touches_rules(rules: &WatchRules, events: &[(FsEvent, Option<i64>)]) -> bool 
         FsEvent::Create(p) | FsEvent::Remove(p) | FsEvent::RenameFrom(p) | FsEvent::RenameTo(p) => {
             rules.touches(p)
         }
-        FsEvent::Rename(a, b) => rules.touches(a) || rules.touches(b),
+        FsEvent::Rename(a, b) | FsEvent::CreatedThenRenamed(a, b) => {
+            rules.touches(a) || rules.touches(b)
+        }
         FsEvent::ModifyData(_) | FsEvent::ModifyMeta(_) => false,
     })
 }
@@ -848,7 +850,7 @@ fn drop_ineligible(
             | FsEvent::Remove(p)
             | FsEvent::ModifyData(p)
             | FsEvent::ModifyMeta(p) => eligible(p),
-            FsEvent::Rename(a, b) => eligible(a) || eligible(b),
+            FsEvent::Rename(a, b) | FsEvent::CreatedThenRenamed(a, b) => eligible(a) || eligible(b),
             FsEvent::RenameFrom(_) | FsEvent::RenameTo(_) => true,
         })
         .collect()
@@ -873,9 +875,9 @@ fn drop_excluded(
             | FsEvent::RenameTo(p)
             | FsEvent::ModifyData(p)
             | FsEvent::ModifyMeta(p) => (!is_excluded(p)).then(|| (ev.clone(), *tracker)),
-            FsEvent::Rename(a, b) => {
+            FsEvent::Rename(a, b) | FsEvent::CreatedThenRenamed(a, b) => {
                 match (is_excluded(a), is_excluded(b)) {
-                    (false, false) => Some((FsEvent::Rename(a.clone(), b.clone()), *tracker)),
+                    (false, false) => Some((ev.clone(), *tracker)),
                     // The far side is in the excluded dark: what the daemon
                     // sees is an arrival / a departure, never a move.
                     (true, false) => Some((FsEvent::RenameTo(b.clone()), None)),

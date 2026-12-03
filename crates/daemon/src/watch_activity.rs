@@ -199,7 +199,7 @@ pub fn event_paths(event: &FsEvent) -> Vec<&RelPath> {
         | FsEvent::RenameTo(p)
         | FsEvent::ModifyData(p)
         | FsEvent::ModifyMeta(p) => vec![p],
-        FsEvent::Rename(a, b) => vec![a, b],
+        FsEvent::Rename(a, b) | FsEvent::CreatedThenRenamed(a, b) => vec![a, b],
     }
 }
 

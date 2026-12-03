@@ -53,10 +53,18 @@ not revisited.
 
 |!Within the window |!Becomes |
 |`Create A`, `Remove A` |nothing |
-|`Create A`, `Rename A→B` |`Create B` |
+|`Create A`, `Rename A→B` |`Create B`, remembering `A` (below) |
 |`Create A`, `Modify(Data) A` |`Create A` |
 |`Rename A→B`, `Rename B→C` |`Rename A→C` (but see below) |
 |`Modify(Data) A` × N |one `Modify(Data) A` |
+
+A creation folded into a rename keeps its first name. Usually the store does not know
+it, and the event is a creation at `B`. But a reconcile may have recorded `A` while its
+creation waited in the buffer: when `A` is then tracked and gone from disk, its record
+''moves'' to `B` (and a directory's content is scanned under its new name), as the file
+did. Folded to a bare `Create B`, the record at `A` was left behind, to be orphaned
+beside a new one at `B`. The same race on `Create A`, `Remove A` still leaves the
+reconcile's record at `A` to the next reconcile.
 
 A rename chain is ''not'' collapsed when its destination is the source of a rename still
 to apply: swapping two files through a temporary name (`A→TMP`, `B→A`, `TMP→B`) would

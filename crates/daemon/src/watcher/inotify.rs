@@ -556,7 +556,7 @@ fn maintain_watches(
         match ev {
             FsEvent::Create(p) | FsEvent::RenameTo(p) => arrivals.push(p),
             FsEvent::Remove(p) | FsEvent::RenameFrom(p) => departures.push(p),
-            FsEvent::Rename(from, to) => {
+            FsEvent::Rename(from, to) | FsEvent::CreatedThenRenamed(from, to) => {
                 departures.push(from);
                 arrivals.push(to);
             }

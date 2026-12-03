@@ -45,6 +45,11 @@ pub enum FsEvent {
     RenameTo(RelPath),
     ModifyData(RelPath),
     ModifyMeta(RelPath),
+    /// Made by compaction only: a path created, then renamed (to the second
+    /// path), within the window. Applied as a creation at the second path —
+    /// unless a reconcile recorded the first meanwhile, whose record then
+    /// moves (doc "Event batching").
+    CreatedThenRenamed(RelPath, RelPath),
 }
 
 /// Buffers one event for `repo`. `tracker` is the rename correlation cookie
@@ -209,8 +214,15 @@ fn compact(events: Vec<FsEvent>) -> Vec<FsEvent> {
                     unregister(&mut rename_to, &b, i);
                 }
                 if let Some(i) = last(&create, &a) {
-                    // Create A, Rename A→B → Create B.
-                    out[i] = Some(FsEvent::Create(b.clone()));
+                    // Create A, Rename A→B → a creation at B that remembers A:
+                    // a reconcile may have recorded A meanwhile, and that
+                    // record must move rather than be left behind.
+                    out[i] = Some(match out[i].take() {
+                        Some(FsEvent::CreatedThenRenamed(first, _)) => {
+                            FsEvent::CreatedThenRenamed(first, b.clone())
+                        }
+                        _ => FsEvent::CreatedThenRenamed(a.clone(), b.clone()),
+                    });
                     unregister(&mut create, &a, i);
                     insert(&mut create, &b, i);
                 } else if let Some(i) = last(&rename_by_to, &a)
@@ -261,6 +273,13 @@ fn compact(events: Vec<FsEvent>) -> Vec<FsEvent> {
                 insert(&mut rename_to, &p, out.len());
                 out.push(Some(FsEvent::RenameTo(p)));
             }
+            // Only compaction makes one; met again (a batch put back after a
+            // failed flush is compacted anew from its raw events), it stays a
+            // creation at its second path.
+            FsEvent::CreatedThenRenamed(first, now) => {
+                insert(&mut create, &now, out.len());
+                out.push(Some(FsEvent::CreatedThenRenamed(first, now)));
+            }
         }
     }
     out.into_iter().flatten().collect()
@@ -280,7 +299,8 @@ enum GroupKind {
 
 fn group_kind(ev: &FsEvent) -> GroupKind {
     match ev {
-        FsEvent::Create(_) => GroupKind::Create,
+        // A creation still, whatever the reconcile did: grouped with them.
+        FsEvent::Create(_) | FsEvent::CreatedThenRenamed(_, _) => GroupKind::Create,
         FsEvent::Remove(_) | FsEvent::RenameFrom(_) => GroupKind::Delete,
         FsEvent::Rename(_, _) => GroupKind::Move,
         FsEvent::ModifyData(_) | FsEvent::ModifyMeta(_) => GroupKind::Modify,
@@ -456,6 +476,9 @@ pub fn describe(ev: &FsEvent) -> String {
         FsEvent::Create(p) => format!("create {}", p.display()),
         FsEvent::Remove(p) => format!("remove {}", p.display()),
         FsEvent::Rename(a, b) => format!("rename {} -> {}", a.display(), b.display()),
+        FsEvent::CreatedThenRenamed(a, b) => {
+            format!("create {} (as {})", b.display(), a.display())
+        }
         FsEvent::RenameFrom(p) => format!("moved away {}", p.display()),
         FsEvent::RenameTo(p) => format!("arrived {}", p.display()),
         FsEvent::ModifyData(p) => format!("modified {}", p.display()),
@@ -592,7 +615,9 @@ fn flush_pending_once(repo: &RepoState, report: FlushReport) -> Result<FlushStat
     let arriving: std::collections::HashSet<RelPath> = events
         .iter()
         .filter_map(|ev| match ev {
-            FsEvent::Rename(_, to) => Some(to.clone()),
+            // A folded creation may move a record too: the scan leaves it to
+            // the event, which scans the path itself.
+            FsEvent::Rename(_, to) | FsEvent::CreatedThenRenamed(_, to) => Some(to.clone()),
             _ => None,
         })
         .collect();
@@ -1017,7 +1042,9 @@ fn pair_halves(
                     btime: millis_of(record.get("mfr_btime")),
                 });
             }
-            FsEvent::Create(to) | FsEvent::RenameTo(to) if !open.is_empty() => {
+            FsEvent::Create(to) | FsEvent::RenameTo(to) | FsEvent::CreatedThenRenamed(_, to)
+                if !open.is_empty() =>
+            {
                 let Ok(stat) = fs_meta::stat_fields(&to.to_abs(root)) else { continue };
                 if let Some(held) = store_path(&moves, to) {
                     if cache.resolve_rel(store, "mfr_path", &held)?.is_some() {
@@ -1088,6 +1115,7 @@ impl Apply<'_, '_> {
             FsEvent::Create(p) => self.apply_create(&p),
             FsEvent::Remove(p) | FsEvent::RenameFrom(p) => self.apply_remove(&p),
             FsEvent::Rename(a, b) => self.apply_rename(&a, &b),
+            FsEvent::CreatedThenRenamed(a, b) => self.apply_created_then_renamed(&a, &b),
             FsEvent::RenameTo(p) => self.apply_arrival(&p),
             FsEvent::ModifyData(p) => self.apply_modify_data(&p),
             FsEvent::ModifyMeta(p) => self.apply_modify_meta(&p),
@@ -1112,7 +1140,7 @@ impl Apply<'_, '_> {
             | FsEvent::RenameTo(p)
             | FsEvent::ModifyData(p)
             | FsEvent::ModifyMeta(p) => self.offline.contains(&p.display()),
-            FsEvent::Rename(a, b) => {
+            FsEvent::Rename(a, b) | FsEvent::CreatedThenRenamed(a, b) => {
                 self.offline.contains(&a.display()) || self.offline.contains(&b.display())
             }
         }
@@ -1443,6 +1471,25 @@ impl Apply<'_, '_> {
             Value::TreeRef { parent: Some(parent), name: name.clone() },
         )?;
         self.path_written(src)
+    }
+
+    /// A creation compaction folded into a later rename. The first path is
+    /// normally unknown to the store, and this is a creation at the second;
+    /// but a reconcile may have recorded the first while its creation was
+    /// buffered: gone from disk, that record moves, as the file did, rather
+    /// than being orphaned beside a new one (doc "Event batching").
+    fn apply_created_then_renamed(&mut self, first: &RelPath, now: &RelPath) -> Result<()> {
+        let gone = std::fs::symlink_metadata(self.abs(first)).is_err();
+        if !gone || self.resolve(first)?.is_none() {
+            return self.apply_create(now);
+        }
+        self.apply_rename(first, now)?;
+        // What arrived in it within the window is under the new name: the
+        // events naming it under the old one find nothing on disk.
+        if self.is_dir(now) {
+            self.scan_dir(now)?;
+        }
+        Ok(())
     }
 
     /// `Rename(To)`: a path arrived from outside. Reuse an orphaned metarecord
@@ -2046,7 +2093,18 @@ mod tests {
 
     #[test]
     fn compact_create_then_rename_creates_at_destination() {
-        assert_eq!(compact(vec![create("/a"), rename("/a", "/b")]), vec![create("/b")]);
+        let folded = FsEvent::CreatedThenRenamed("/a".into(), "/b".into());
+        assert_eq!(compact(vec![create("/a"), rename("/a", "/b")]), vec![folded]);
+    }
+
+    #[test]
+    fn compact_create_then_renames_remembers_the_first_name() {
+        let events = vec![create("/a"), rename("/a", "/b"), rename("/b", "/c")];
+        assert_eq!(compact(events), vec![FsEvent::CreatedThenRenamed("/a".into(), "/c".into())]);
+        let events = vec![create("/a"), rename("/a", "/b"), remove("/b")];
+        assert_eq!(compact(events), vec![]);
+        let events = vec![create("/a"), rename("/a", "/b"), FsEvent::ModifyData("/b".into())];
+        assert_eq!(compact(events), vec![FsEvent::CreatedThenRenamed("/a".into(), "/b".into())]);
     }
 
     #[test]
@@ -2103,6 +2161,11 @@ mod tests {
 
     /// The pre-refactor O(n²) linear-scan implementation, kept as the oracle the
     /// index-based [`compact`] must match byte for byte (see `compact_matches_reference`).
+    /// A creation, folded into renames or not, whose path is now `p`.
+    fn is_born_at(e: &FsEvent, p: &RelPath) -> bool {
+        matches!(e, FsEvent::Create(q) | FsEvent::CreatedThenRenamed(_, q) if q == p)
+    }
+
     fn compact_reference(events: Vec<FsEvent>) -> Vec<FsEvent> {
         let mut out: Vec<Option<FsEvent>> = Vec::with_capacity(events.len());
         for ev in events {
@@ -2111,9 +2174,7 @@ mod tests {
             };
             match ev {
                 FsEvent::Remove(p) => {
-                    if let Some(i) =
-                        find_last(&out, &|e| matches!(e, FsEvent::Create(q) if *q == p))
-                    {
+                    if let Some(i) = find_last(&out, &|e| is_born_at(e, &p)) {
                         out[i] = None;
                     } else {
                         out.push(Some(FsEvent::Remove(p)));
@@ -2130,10 +2191,13 @@ mod tests {
                     {
                         out[i] = None;
                     }
-                    if let Some(i) =
-                        find_last(&out, &|e| matches!(e, FsEvent::Create(q) if *q == a))
-                    {
-                        out[i] = Some(FsEvent::Create(b));
+                    if let Some(i) = find_last(&out, &|e| is_born_at(e, &a)) {
+                        out[i] = Some(match out[i].take() {
+                            Some(FsEvent::CreatedThenRenamed(first, _)) => {
+                                FsEvent::CreatedThenRenamed(first, b)
+                            }
+                            _ => FsEvent::CreatedThenRenamed(a, b),
+                        });
                     } else if let Some(i) =
                         find_last(&out, &|e| matches!(e, FsEvent::Rename(_, q) if *q == a))
                             // The cycle guard: not when a rename still to be
@@ -2152,8 +2216,7 @@ mod tests {
                 }
                 FsEvent::ModifyData(p) => {
                     let redundant = find_last(&out, &|e| {
-                        matches!(e, FsEvent::Create(q) if *q == p)
-                            || matches!(e, FsEvent::ModifyData(q) if *q == p)
+                        is_born_at(e, &p) || matches!(e, FsEvent::ModifyData(q) if *q == p)
                     })
                     .is_some();
                     if !redundant {
@@ -2162,8 +2225,7 @@ mod tests {
                 }
                 FsEvent::ModifyMeta(p) => {
                     let redundant = find_last(&out, &|e| {
-                        matches!(e, FsEvent::Create(q) if *q == p)
-                            || matches!(e, FsEvent::ModifyMeta(q) if *q == p)
+                        is_born_at(e, &p) || matches!(e, FsEvent::ModifyMeta(q) if *q == p)
                     })
                     .is_some();
                     if !redundant {
