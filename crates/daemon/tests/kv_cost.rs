@@ -18,6 +18,29 @@ use uuid::Uuid;
 mod common;
 use common::TempDir;
 
+/// The uuids of a store's records, the same on every run. A page sorted on
+/// a value breaks its ties by uuid, so what it reads depends on where the
+/// uuids fall; drawn at random, two runs of one test read up to half again as
+/// many keys as each other, and a bound between two sizes failed now and then.
+/// Spread like random ones (splitmix64), but fixed.
+#[derive(Default)]
+struct Uuids(u64);
+
+impl Uuids {
+    fn next(&mut self) -> Uuid {
+        let mut half = || {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        };
+        let (hi, lo) = (half(), half());
+        uuid::Builder::from_random_bytes(((u128::from(hi) << 64) | u128::from(lo)).to_be_bytes())
+            .into_uuid()
+    }
+}
+
 /// The files of a store built once in this run, by the name of what built it.
 type Built = Vec<(std::path::PathBuf, Vec<u8>)>;
 
@@ -77,17 +100,22 @@ fn build_repository(n: usize, per_folder: usize, extra: usize) -> (KvStore, Temp
     let dir = TempDir::new("kv-cost");
     let mut kv = KvStore::open(dir.path()).unwrap();
     let mut w = Writer::begin(&mut kv, None).unwrap();
+    let mut uuids = Uuids::default();
     let tree = |parent: Option<Uuid>, name: &str| {
         Field::new("loc", Value::TreeRef { parent, name: name.into() })
     };
-    let root = w.create_metarecord(vec![tree(None, "")]).unwrap().uuid;
+    let root = w.create_metarecord_with_uuid(uuids.next(), vec![tree(None, "")]).unwrap().uuid;
     let mut folder = root;
     for i in 0..n {
         if i % per_folder == 0 {
-            folder = w.create_metarecord(vec![tree(Some(root), &format!("d{i}"))]).unwrap().uuid;
+            folder = w
+                .create_metarecord_with_uuid(uuids.next(), vec![tree(Some(root), &format!("d{i}"))])
+                .unwrap()
+                .uuid;
         }
         let kind = if i % (n / 10) == 7 { "rare" } else { ["note", "photo", "song"][i % 3] };
-        w.create_metarecord(
+        w.create_metarecord_with_uuid(
+            uuids.next(),
             vec![
                 tree(Some(folder), &format!("file{i:06}.txt")),
                 Field::new("name", Value::String(format!("file{i:06}.txt"))),
@@ -209,13 +237,17 @@ fn build_tagged(n: usize) -> (KvStore, TempDir) {
     let dir = TempDir::new("kv-cost");
     let mut kv = KvStore::open_unsynced(dir.path()).unwrap();
     let mut w = Writer::begin(&mut kv, None).unwrap();
+    let mut uuids = Uuids::default();
     for i in 0..n {
         let tag = |t: String| Field::new("tag", Value::String(t));
-        w.create_metarecord(vec![
-            tag("every".into()),
-            tag(["blue", "green", "red"][i % 3].into()),
-            tag(format!("n{}", i % 10)),
-        ])
+        w.create_metarecord_with_uuid(
+            uuids.next(),
+            vec![
+                tag("every".into()),
+                tag(["blue", "green", "red"][i % 3].into()),
+                tag(format!("n{}", i % 10)),
+            ],
+        )
         .unwrap();
     }
     w.commit().unwrap();
@@ -422,17 +454,23 @@ fn nested(field: &str, n: usize) -> (KvStore, TempDir) {
     let dir = TempDir::new("kv-cost-nested");
     let mut kv = KvStore::open(dir.path()).unwrap();
     let mut w = Writer::begin(&mut kv, None).unwrap();
+    let mut uuids = Uuids::default();
     let tree = |parent: Option<Uuid>, name: &str| {
         Field::new(field, Value::TreeRef { parent, name: name.into() })
     };
-    let root = w.create_metarecord(vec![tree(None, "")]).unwrap().uuid;
-    let top = w.create_metarecord(vec![tree(Some(root), "top")]).unwrap().uuid;
+    let root = w.create_metarecord_with_uuid(uuids.next(), vec![tree(None, "")]).unwrap().uuid;
+    let top =
+        w.create_metarecord_with_uuid(uuids.next(), vec![tree(Some(root), "top")]).unwrap().uuid;
     let mut folder = top;
     for i in 0..n {
         if i % 10 == 0 {
-            folder = w.create_metarecord(vec![tree(Some(top), &format!("f{i}"))]).unwrap().uuid;
+            folder = w
+                .create_metarecord_with_uuid(uuids.next(), vec![tree(Some(top), &format!("f{i}"))])
+                .unwrap()
+                .uuid;
         }
-        w.create_metarecord(vec![tree(Some(folder), &format!("file{i}"))]).unwrap();
+        w.create_metarecord_with_uuid(uuids.next(), vec![tree(Some(folder), &format!("file{i}"))])
+            .unwrap();
     }
     w.commit().unwrap();
     (kv, dir)
@@ -451,6 +489,7 @@ fn tagged_in_path_order(
     let dir = TempDir::new("kv-cost-tagged");
     let mut kv = KvStore::open(dir.path()).unwrap();
     let mut w = Writer::begin(&mut kv, None).unwrap();
+    let mut uuids = Uuids::default();
     let node = |parent: Option<Uuid>, name: &str| {
         let name = name.into();
         Field::new(
@@ -462,10 +501,14 @@ fn tagged_in_path_order(
             },
         )
     };
-    let root = w.create_metarecord(vec![node(None, "")]).unwrap().uuid;
-    let top = w.create_metarecord(vec![node(Some(root), "top")]).unwrap().uuid;
+    let root = w.create_metarecord_with_uuid(uuids.next(), vec![node(None, "")]).unwrap().uuid;
+    let top =
+        w.create_metarecord_with_uuid(uuids.next(), vec![node(Some(root), "top")]).unwrap().uuid;
     for f in 0..folders {
-        let folder = w.create_metarecord(vec![node(Some(top), &format!("d{f:03}"))]).unwrap().uuid;
+        let folder = w
+            .create_metarecord_with_uuid(uuids.next(), vec![node(Some(top), &format!("d{f:03}"))])
+            .unwrap()
+            .uuid;
         for i in 0..per_folder {
             let mut fields = vec![
                 node(Some(folder), &format!("file{i:05}")),
@@ -474,7 +517,7 @@ fn tagged_in_path_order(
             if f + 1 < folders {
                 fields.push(Field::new("tagged", Value::Bool(true)));
             }
-            w.create_metarecord(fields).unwrap();
+            w.create_metarecord_with_uuid(uuids.next(), fields).unwrap();
         }
     }
     w.commit().unwrap();
@@ -726,20 +769,26 @@ fn sized(n: usize, in_big: usize) -> (KvStore, TempDir) {
     let dir = TempDir::new("kv-cost-sized");
     let mut kv = KvStore::open(dir.path()).unwrap();
     let mut w = Writer::begin(&mut kv, None).unwrap();
+    let mut uuids = Uuids::default();
     let tree = |parent: Option<Uuid>, name: &str| {
         Field::new("loc", Value::TreeRef { parent, name: name.into() })
     };
-    let root = w.create_metarecord(vec![tree(None, "")]).unwrap().uuid;
-    let big = w.create_metarecord(vec![tree(Some(root), "big")]).unwrap().uuid;
-    let rest = w.create_metarecord(vec![tree(Some(root), "rest")]).unwrap().uuid;
+    let root = w.create_metarecord_with_uuid(uuids.next(), vec![tree(None, "")]).unwrap().uuid;
+    let big =
+        w.create_metarecord_with_uuid(uuids.next(), vec![tree(Some(root), "big")]).unwrap().uuid;
+    let rest =
+        w.create_metarecord_with_uuid(uuids.next(), vec![tree(Some(root), "rest")]).unwrap().uuid;
     for i in 0..n {
         let folder = if i < in_big { big } else { rest };
         let size = ((i * 7_919) % n) as i64 * 64;
-        w.create_metarecord(vec![
-            tree(Some(folder), &format!("file{i:06}.txt")),
-            Field::new("name", Value::String(format!("file{i:06}.txt"))),
-            Field::new("size", Value::Int(size)),
-        ])
+        w.create_metarecord_with_uuid(
+            uuids.next(),
+            vec![
+                tree(Some(folder), &format!("file{i:06}.txt")),
+                Field::new("name", Value::String(format!("file{i:06}.txt"))),
+                Field::new("size", Value::Int(size)),
+            ],
+        )
         .unwrap();
     }
     w.commit().unwrap();
@@ -805,8 +854,9 @@ fn a_record_is_decoded_and_encoded_once_per_write_transaction() {
     let dir = TempDir::new("kv-cost");
     let mut kv = KvStore::open(dir.path()).unwrap();
     let mut w = Writer::begin(&mut kv, None).unwrap();
+    let mut uuids = Uuids::default();
     let fields = (0..50).map(|j| Field::new(format!("f{j:02}"), Value::Int(j))).collect();
-    let uuid = w.create_metarecord(fields).unwrap().uuid;
+    let uuid = w.create_metarecord_with_uuid(uuids.next(), fields).unwrap().uuid;
     w.commit().unwrap();
 
     let (decoded, encoded) = kv.record_codings();
@@ -834,8 +884,9 @@ fn a_write_to_a_field_copies_the_field_not_the_record() {
         let dir = TempDir::new("kv-cost");
         let mut kv = KvStore::open(dir.path()).unwrap();
         let mut w = Writer::begin(&mut kv, None).unwrap();
+        let mut uuids = Uuids::default();
         let fields = (0..k).map(|j| Field::new(format!("f{j:05}"), Value::Int(j))).collect();
-        let uuid = w.create_metarecord(fields).unwrap().uuid;
+        let uuid = w.create_metarecord_with_uuid(uuids.next(), fields).unwrap().uuid;
         w.commit().unwrap();
         let before = kv.rows_copied();
         let mut w = Writer::begin(&mut kv, None).unwrap();
@@ -863,8 +914,13 @@ fn the_chunk_an_entry_is_extended_in_is_coded_once_per_write_transaction() {
     let mut kv = KvStore::open(dir.path()).unwrap();
     let n = 5000;
     let mut w = Writer::begin(&mut kv, None).unwrap();
+    let mut uuids = Uuids::default();
     let uuids: Vec<Uuid> = (0..n)
-        .map(|i| w.create_metarecord(vec![Field::new("n", Value::Int(i))]).unwrap().uuid)
+        .map(|i| {
+            w.create_metarecord_with_uuid(uuids.next(), vec![Field::new("n", Value::Int(i))])
+                .unwrap()
+                .uuid
+        })
         .collect();
     w.commit().unwrap();
 
@@ -898,8 +954,13 @@ fn a_part_list_is_decoded_once_per_write_transaction() {
     let dir = TempDir::new("kv-cost");
     let mut kv = KvStore::open(dir.path()).unwrap();
     let mut w = Writer::begin(&mut kv, None).unwrap();
+    let mut uuids = Uuids::default();
     let uuids: Vec<Uuid> = (0..200)
-        .map(|i| w.create_metarecord(vec![Field::new("n", Value::Int(i))]).unwrap().uuid)
+        .map(|i| {
+            w.create_metarecord_with_uuid(uuids.next(), vec![Field::new("n", Value::Int(i))])
+                .unwrap()
+                .uuid
+        })
         .collect();
     w.commit().unwrap();
     for i in 0..20 {
@@ -941,20 +1002,29 @@ fn short_names(n: usize) -> (KvStore, TempDir) {
         let dir = TempDir::new("kv-cost");
         let mut kv = KvStore::open(dir.path()).unwrap();
         let mut w = Writer::begin(&mut kv, None).unwrap();
+        let mut uuids = Uuids::default();
         let tree = |parent: Option<Uuid>, name: &str| {
             Field::new("loc", Value::TreeRef { parent, name: name.into() })
         };
-        let root = w.create_metarecord(vec![tree(None, "")]).unwrap().uuid;
+        let root = w.create_metarecord_with_uuid(uuids.next(), vec![tree(None, "")]).unwrap().uuid;
         let mut folder = root;
         for i in 0..n {
             if i % 100 == 0 {
-                folder =
-                    w.create_metarecord(vec![tree(Some(root), &format!("d{i}"))]).unwrap().uuid;
+                folder = w
+                    .create_metarecord_with_uuid(
+                        uuids.next(),
+                        vec![tree(Some(root), &format!("d{i}"))],
+                    )
+                    .unwrap()
+                    .uuid;
             }
-            w.create_metarecord(vec![
-                tree(Some(folder), &format!("file{i}.txt")),
-                Field::new("rating", Value::Int((i % 10) as i64)),
-            ])
+            w.create_metarecord_with_uuid(
+                uuids.next(),
+                vec![
+                    tree(Some(folder), &format!("file{i}.txt")),
+                    Field::new("rating", Value::Int((i % 10) as i64)),
+                ],
+            )
             .unwrap();
         }
         w.commit().unwrap();
@@ -998,13 +1068,18 @@ fn names_written_after_a_fold_cost_a_key_per_trigram_and_no_check() {
     let (found, before) = reads(&kv, &q, &[], true);
     assert_eq!(found, 1_111);
     let folder = Forest::new(false).resolve_path(&kv, "loc", "/d0").unwrap().expect("d0");
+    // Another seed than the build's, whose uuids the store holds already.
+    let mut uuids = Uuids(1 << 63);
     for i in n..n + 50 {
         let name = format!("file{i}.txt");
         let mut w = Writer::begin(&mut kv, None).unwrap();
-        w.create_metarecord(vec![Field::new(
-            "loc",
-            Value::TreeRef { parent: Some(folder), name: name.clone().into() },
-        )])
+        w.create_metarecord_with_uuid(
+            uuids.next(),
+            vec![Field::new(
+                "loc",
+                Value::TreeRef { parent: Some(folder), name: name.clone().into() },
+            )],
+        )
         .unwrap();
         w.commit().unwrap();
         let keys = kv.last_write_keys();
