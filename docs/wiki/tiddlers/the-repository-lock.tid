@@ -5,7 +5,10 @@ audience: dev
 summary: A daemon holds each loaded store under an exclusive flock; a second daemon's load is refused at once.
 
 A repository's store is held under an exclusive lock — an `flock` on
-`internal/kv/daemon.lock` — for the whole lifetime of the daemon's handle on it.
+`internal/kv/daemon.lock`, a `LockFileEx` over the whole file on Windows — for
+the whole lifetime of the daemon's handle on it. The file is opened without
+truncating it: a Windows lock forbids another handle to change the file, and a
+truncation would fail there with an error that does not name the cause.
 A second daemon instance therefore cannot load the same repository, which would
 make the two drift: one daemon's watcher updating paths and versions while the
 other commits a sync.

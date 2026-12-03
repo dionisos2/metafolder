@@ -698,7 +698,15 @@ impl KvStore {
         let durable =
             durable && !cfg!(test) && !UNSYNCED.load(std::sync::atomic::Ordering::Relaxed);
         std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-        let lock = File::create(dir.join("daemon.lock"))?;
+        // Opened without truncating it: on Windows the lock is a
+        // `LockFileEx` over the whole file, and another daemon holding it
+        // forbids this handle to change the file, so a truncation would fail
+        // there before the lock could be tried and refused by name.
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("daemon.lock"))?;
         {
             // An `flock` belongs to the open file description, which a `fork`
             // shares with the child until its `exec` closes it: a process
@@ -708,12 +716,20 @@ impl KvStore {
             // a second daemon does not, and is refused after the wait.
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
             loop {
-                // `flock(LOCK_EX | LOCK_NB)` on Unix.
-                if lock.try_lock().is_ok() {
-                    break;
+                // `flock(LOCK_EX | LOCK_NB)` on Unix, `LockFileEx` on Windows.
+                match lock.try_lock() {
+                    Ok(()) => break,
+                    Err(std::fs::TryLockError::WouldBlock) => {}
+                    Err(std::fs::TryLockError::Error(e)) => {
+                        return Err(e).with_context(|| format!("lock {}", dir.display()));
+                    }
                 }
                 if std::time::Instant::now() > deadline {
-                    bail!("the repository is already open in another daemon ({})", dir.display());
+                    return Err(crate::error::DomainError::Conflict(format!(
+                        "another metafolder daemon is using the repository ({})",
+                        dir.display()
+                    ))
+                    .into());
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }

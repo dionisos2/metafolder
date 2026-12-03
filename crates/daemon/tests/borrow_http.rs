@@ -467,3 +467,17 @@ async fn a_plan_the_copy_hosts_is_unloaded_and_stays_behind() {
     assert_eq!(status, StatusCode::NOT_FOUND, "the plan is unloaded");
     assert!(!root.join(".metafolder/internal/plan-x-y").exists(), "and not sent home");
 }
+
+/// A repository loaded by one daemon is refused to a second at once, with
+/// `409` naming the cause (doc "The repository lock") — on Windows too, where
+/// the lock is a `LockFileEx` that forbids another handle to change the file.
+#[tokio::test]
+async fn a_repository_held_by_another_daemon_is_refused_with_409() {
+    let (first, second) = (app(), app());
+    let (_uuid, root) = remote_repo(&first, "held").await;
+    load_ready(&first, &root).await;
+
+    let (status, body) = load(&second, &root).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body.to_string().contains("another metafolder daemon"), "the cause is named: {body}");
+}
