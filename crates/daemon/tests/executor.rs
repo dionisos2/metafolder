@@ -1227,6 +1227,50 @@ fn test_compaction_create_then_rename_creates_at_destination() {
 }
 
 /// A reconcile recorded `/a.txt` while its creation was still buffered; the
+/// file was then deleted. The folded pair must orphan that record, not leave
+/// it at a path where nothing is.
+#[test]
+fn test_a_creation_folded_into_a_removal_orphans_a_record_already_made() {
+    let (repo, root, _) = setup("compact_known_rm");
+    write_file(&root, "a.txt", b"x");
+    enqueue(&repo, &[FsEvent::Create("/a.txt".into())]);
+    executor::flush_pending(&repo).unwrap();
+    let recorded = resolve(&repo, "/a.txt").expect("recorded");
+
+    std::fs::remove_file(root.join("a.txt")).unwrap();
+    enqueue(&repo, &[FsEvent::Create("/a.txt".into()), FsEvent::Remove("/a.txt".into())]);
+    executor::flush_pending(&repo).unwrap();
+
+    assert!(resolve(&repo, "/a.txt").is_none(), "nothing is at /a.txt any more");
+    assert_eq!(field_value(&repo, recorded, "mfr_path"), Some(Value::Nothing), "orphaned");
+}
+
+/// The same through a rename: the record a reconcile made is at the first
+/// name, and is orphaned there.
+#[test]
+fn test_a_creation_renamed_then_removed_orphans_a_record_already_made() {
+    let (repo, root, _) = setup("compact_known_mvrm");
+    write_file(&root, "a.txt", b"x");
+    enqueue(&repo, &[FsEvent::Create("/a.txt".into())]);
+    executor::flush_pending(&repo).unwrap();
+    let recorded = resolve(&repo, "/a.txt").expect("recorded");
+
+    std::fs::remove_file(root.join("a.txt")).unwrap();
+    enqueue(
+        &repo,
+        &[
+            FsEvent::Create("/a.txt".into()),
+            FsEvent::Rename("/a.txt".into(), "/b.txt".into()),
+            FsEvent::Remove("/b.txt".into()),
+        ],
+    );
+    executor::flush_pending(&repo).unwrap();
+
+    assert!(resolve(&repo, "/a.txt").is_none());
+    assert_eq!(field_value(&repo, recorded, "mfr_path"), Some(Value::Nothing), "orphaned");
+}
+
+/// A reconcile recorded `/a.txt` while its creation was still buffered; the
 /// file was then renamed. The folded creation must move that record, not
 /// create a second one at the destination and leave the first behind.
 #[test]

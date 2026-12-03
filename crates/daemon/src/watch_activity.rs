@@ -195,6 +195,7 @@ pub fn event_paths(event: &FsEvent) -> Vec<&RelPath> {
     match event {
         FsEvent::Create(p)
         | FsEvent::Remove(p)
+        | FsEvent::CreatedThenRemoved(p)
         | FsEvent::RenameFrom(p)
         | FsEvent::RenameTo(p)
         | FsEvent::ModifyData(p)

@@ -102,10 +102,6 @@ FAT-family identity above; a =macos-latest= runner.
   =mfr_inode=, as the watcher now does (proposed to the user, 2 December
   2026: later, if wanted) — today it is an orphan and a new record, which
   =mf orphan relink= matches by hashing;
-- compaction drops "Create a, Remove a": when a reconcile recorded =a= while
-  its creation was still buffered, that record stays at a path where nothing
-  is, until the next reconcile (the same race on a rename is fixed: doc
-  "Event batching").
 
 * Storage: what is left after the dense id work
 The invariant "a record keeps its dense id between two reindexes" is built (doc

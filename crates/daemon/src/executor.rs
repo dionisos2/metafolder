@@ -50,6 +50,11 @@ pub enum FsEvent {
     /// unless a reconcile recorded the first meanwhile, whose record then
     /// moves (doc "Event batching").
     CreatedThenRenamed(RelPath, RelPath),
+    /// Made by compaction only: a path created (at this path), then removed,
+    /// within the window. Settled before the flush applies anything
+    /// ([`settle_removed_creations`]): dropped, unless a reconcile recorded
+    /// the path meanwhile, when it is that record's removal.
+    CreatedThenRemoved(RelPath),
 }
 
 /// Buffers one event for `repo`. `tracker` is the rename correlation cookie
@@ -192,10 +197,16 @@ fn compact(events: Vec<FsEvent>) -> Vec<FsEvent> {
     for ev in events {
         match ev {
             FsEvent::Remove(p) => {
-                // Create A, Remove A → nothing. (Remove is never looked up, so
-                // when it survives it needs no index.)
+                // Create A, Remove A → a mark at A that the flush drops unless
+                // a reconcile recorded A meanwhile. (Remove is never looked
+                // up, so when it survives it needs no index.)
                 if let Some(i) = last(&create, &p) {
-                    out[i] = None;
+                    out[i] = Some(match out[i].take() {
+                        Some(FsEvent::CreatedThenRenamed(first, _)) => {
+                            FsEvent::CreatedThenRemoved(first)
+                        }
+                        _ => FsEvent::CreatedThenRemoved(p.clone()),
+                    });
                     unregister(&mut create, &p, i);
                 } else {
                     out.push(Some(FsEvent::Remove(p)));
@@ -280,9 +291,38 @@ fn compact(events: Vec<FsEvent>) -> Vec<FsEvent> {
                 insert(&mut create, &now, out.len());
                 out.push(Some(FsEvent::CreatedThenRenamed(first, now)));
             }
+            ev @ FsEvent::CreatedThenRemoved(_) => out.push(Some(ev)),
         }
     }
     out.into_iter().flatten().collect()
+}
+
+/// Settles the [`FsEvent::CreatedThenRemoved`] marks of a compacted batch,
+/// against the store as it was before the batch: a path tracked there and
+/// gone from disk is a reconcile's record of a file created and removed
+/// within the window, removed as such; any other mark goes. A file created
+/// and deleted at once (a temporary file) thus costs one lookup, and no
+/// event.
+fn settle_removed_creations(
+    store: &dyn Rows,
+    cache: &Forest,
+    root: &Path,
+    events: Vec<FsEvent>,
+) -> Result<Vec<FsEvent>> {
+    let mut out = Vec::with_capacity(events.len());
+    for ev in events {
+        match ev {
+            FsEvent::CreatedThenRemoved(p) => {
+                if std::fs::symlink_metadata(p.to_abs(root)).is_err()
+                    && cache.resolve_rel(store, "mfr_path", &p)?.is_some()
+                {
+                    out.push(FsEvent::Remove(p));
+                }
+            }
+            ev => out.push(ev),
+        }
+    }
+    Ok(out)
 }
 
 /// Groups for write splitting; each group becomes one write. Note:
@@ -301,7 +341,9 @@ fn group_kind(ev: &FsEvent) -> GroupKind {
     match ev {
         // A creation still, whatever the reconcile did: grouped with them.
         FsEvent::Create(_) | FsEvent::CreatedThenRenamed(_, _) => GroupKind::Create,
-        FsEvent::Remove(_) | FsEvent::RenameFrom(_) => GroupKind::Delete,
+        FsEvent::Remove(_) | FsEvent::RenameFrom(_) | FsEvent::CreatedThenRemoved(_) => {
+            GroupKind::Delete
+        }
         FsEvent::Rename(_, _) => GroupKind::Move,
         FsEvent::ModifyData(_) | FsEvent::ModifyMeta(_) => GroupKind::Modify,
         FsEvent::RenameTo(_) => GroupKind::Arrival,
@@ -475,6 +517,7 @@ pub fn describe(ev: &FsEvent) -> String {
     match ev {
         FsEvent::Create(p) => format!("create {}", p.display()),
         FsEvent::Remove(p) => format!("remove {}", p.display()),
+        FsEvent::CreatedThenRemoved(p) => format!("created and removed {}", p.display()),
         FsEvent::Rename(a, b) => format!("rename {} -> {}", a.display(), b.display()),
         FsEvent::CreatedThenRenamed(a, b) => {
             format!("create {} (as {})", b.display(), a.display())
@@ -583,6 +626,7 @@ fn flush_pending_once(repo: &RepoState, report: FlushReport) -> Result<FlushStat
         compact(correlate_renames(taken.clone()))
     });
     let events = metafolder_core::slowlog::timed("watcher.pair", || {
+        let events = settle_removed_creations(&*conn, &cache, &repo.config.root, events)?;
         pair_halves(&*conn, &cache, &repo.config.root, events)
     })?;
     let n_events = events.len();
@@ -1113,7 +1157,9 @@ impl Apply<'_, '_> {
         }
         match ev {
             FsEvent::Create(p) => self.apply_create(&p),
-            FsEvent::Remove(p) | FsEvent::RenameFrom(p) => self.apply_remove(&p),
+            FsEvent::Remove(p) | FsEvent::RenameFrom(p) | FsEvent::CreatedThenRemoved(p) => {
+                self.apply_remove(&p)
+            }
             FsEvent::Rename(a, b) => self.apply_rename(&a, &b),
             FsEvent::CreatedThenRenamed(a, b) => self.apply_created_then_renamed(&a, &b),
             FsEvent::RenameTo(p) => self.apply_arrival(&p),
@@ -1136,6 +1182,7 @@ impl Apply<'_, '_> {
         match ev {
             FsEvent::Create(p)
             | FsEvent::Remove(p)
+            | FsEvent::CreatedThenRemoved(p)
             | FsEvent::RenameFrom(p)
             | FsEvent::RenameTo(p)
             | FsEvent::ModifyData(p)
@@ -2088,7 +2135,8 @@ mod tests {
 
     #[test]
     fn compact_create_then_remove_cancels() {
-        assert_eq!(compact(vec![create("/a"), remove("/a")]), vec![]);
+        let marked = FsEvent::CreatedThenRemoved("/a".into());
+        assert_eq!(compact(vec![create("/a"), remove("/a")]), vec![marked]);
     }
 
     #[test]
@@ -2101,8 +2149,9 @@ mod tests {
     fn compact_create_then_renames_remembers_the_first_name() {
         let events = vec![create("/a"), rename("/a", "/b"), rename("/b", "/c")];
         assert_eq!(compact(events), vec![FsEvent::CreatedThenRenamed("/a".into(), "/c".into())]);
+        // Removed under its second name: the mark names the first.
         let events = vec![create("/a"), rename("/a", "/b"), remove("/b")];
-        assert_eq!(compact(events), vec![]);
+        assert_eq!(compact(events), vec![FsEvent::CreatedThenRemoved("/a".into())]);
         let events = vec![create("/a"), rename("/a", "/b"), FsEvent::ModifyData("/b".into())];
         assert_eq!(compact(events), vec![FsEvent::CreatedThenRenamed("/a".into(), "/b".into())]);
     }
@@ -2175,7 +2224,12 @@ mod tests {
             match ev {
                 FsEvent::Remove(p) => {
                     if let Some(i) = find_last(&out, &|e| is_born_at(e, &p)) {
-                        out[i] = None;
+                        out[i] = Some(match out[i].take() {
+                            Some(FsEvent::CreatedThenRenamed(first, _)) => {
+                                FsEvent::CreatedThenRemoved(first)
+                            }
+                            _ => FsEvent::CreatedThenRemoved(p),
+                        });
                     } else {
                         out.push(Some(FsEvent::Remove(p)));
                     }

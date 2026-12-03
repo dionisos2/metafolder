@@ -821,9 +821,11 @@ fn ingest_rules(repo: &RepoState) -> Option<(Arc<WatchRules>, bool)> {
 /// nothing.
 fn touches_rules(rules: &WatchRules, events: &[(FsEvent, Option<i64>)]) -> bool {
     events.iter().any(|(ev, _)| match ev {
-        FsEvent::Create(p) | FsEvent::Remove(p) | FsEvent::RenameFrom(p) | FsEvent::RenameTo(p) => {
-            rules.touches(p)
-        }
+        FsEvent::Create(p)
+        | FsEvent::Remove(p)
+        | FsEvent::CreatedThenRemoved(p)
+        | FsEvent::RenameFrom(p)
+        | FsEvent::RenameTo(p) => rules.touches(p),
         FsEvent::Rename(a, b) | FsEvent::CreatedThenRenamed(a, b) => {
             rules.touches(a) || rules.touches(b)
         }
@@ -848,6 +850,7 @@ fn drop_ineligible(
         .filter(|(ev, _)| match ev {
             FsEvent::Create(p)
             | FsEvent::Remove(p)
+            | FsEvent::CreatedThenRemoved(p)
             | FsEvent::ModifyData(p)
             | FsEvent::ModifyMeta(p) => eligible(p),
             FsEvent::Rename(a, b) | FsEvent::CreatedThenRenamed(a, b) => eligible(a) || eligible(b),
@@ -871,6 +874,7 @@ fn drop_excluded(
         let kept = match ev {
             FsEvent::Create(p)
             | FsEvent::Remove(p)
+            | FsEvent::CreatedThenRemoved(p)
             | FsEvent::RenameFrom(p)
             | FsEvent::RenameTo(p)
             | FsEvent::ModifyData(p)
