@@ -1557,22 +1557,18 @@ macro_rules! kv_reads {
                 field: &str,
                 parent: Option<Uuid>,
                 name: &str,
-                nocase: bool,
+                fold: crate::forest::NameFolding,
             ) -> Result<Option<Uuid>> {
                 let $me = self;
                 $with(&mut |$read: &Read| {
                     let p = parent.map_or(ROOT, |p| *p.as_bytes());
+                    // The fold `forest::normalize_name` keys the rule index
+                    // with — Unicode, not only ASCII — so both agree on which
+                    // names a folding filesystem equates.
+                    let wanted = fold.fold(name);
                     Ok($read.children(field, &p)?.into_iter().find_map(|(u, n)| {
                         let text = TreeName::from_bytes(n).display().into_owned();
-                        // The fold `forest::normalize_name` keys the rule
-                        // index with — Unicode, not only ASCII — so both agree
-                        // on which names a case-insensitive filesystem equates.
-                        let same = if nocase {
-                            text.to_lowercase() == name.to_lowercase()
-                        } else {
-                            text == name
-                        };
-                        same.then_some(u)
+                        (fold.fold(&text) == wanted).then_some(u)
                     }))
                 })
             }

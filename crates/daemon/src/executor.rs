@@ -1470,7 +1470,7 @@ impl Apply<'_, '_> {
     fn path_written(&mut self, uuid: Uuid) -> Result<()> {
         if self.rules.affects(uuid) {
             self.step("re-read the watch rules");
-            let reread = WatchRules::load(self.writer.store(), self.cache.is_case_insensitive())?;
+            let reread = WatchRules::load(self.writer.store(), self.cache.folding())?;
             self.rules = Arc::new(reread);
         }
         Ok(())

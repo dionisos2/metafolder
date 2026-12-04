@@ -32,6 +32,9 @@ roaring = "0.12"
 heed = { version = "0.23", default-features = false }
 lofty = "0.25.0"
 kamadak-exif = "0.6.2"
+# NFC, for names compared on a filesystem that ignores Unicode normalisation
+# (doc "Unicode normalisation of names"); already in the tree through `url`.
+icu_normalizer = "2"
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [target.'cfg(unix)'.dependencies]

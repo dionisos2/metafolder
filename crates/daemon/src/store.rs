@@ -118,10 +118,10 @@ macro_rules! forward_to_store {
                 field: &str,
                 parent: Option<Uuid>,
                 name: &str,
-                nocase: bool,
+                fold: crate::forest::NameFolding,
             ) -> Result<Option<Uuid>> {
                 let $me = self;
-                Rows::child_by_text($conn, field, parent, name, nocase)
+                Rows::child_by_text($conn, field, parent, name, fold)
             }
             fn forest(&self) -> Result<Vec<TreeRow>> {
                 let $me = self;
@@ -328,15 +328,15 @@ pub trait Rows {
         parent: Option<Uuid>,
         name: &[u8],
     ) -> Result<Option<Uuid>>;
-    /// The child of `parent` whose name, as text, is `name` — ignoring ASCII
-    /// case when `nocase` (ASCII letters only — the case folding SQLite's
-    /// `NOCASE` did, which repositories were written against).
+    /// The child of `parent` whose name, as text, is `name` once both are
+    /// folded by `fold` (Unicode case, normalisation: the folding the watch
+    /// rule index keys with, `forest::normalize_name`).
     fn child_by_text(
         &self,
         field: &str,
         parent: Option<Uuid>,
         name: &str,
-        nocase: bool,
+        fold: crate::forest::NameFolding,
     ) -> Result<Option<Uuid>>;
     /// Every `tree_ref` position, grouped by field name and metarecord, a
     /// metarecord's positions in row-id order (the groups themselves come in

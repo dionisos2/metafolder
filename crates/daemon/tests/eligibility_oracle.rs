@@ -9,7 +9,7 @@
 
 use metafolder_core::metarecord::{Field, Value};
 use metafolder_daemon::eligibility::{Reason, WatchRules};
-use metafolder_daemon::forest::Forest;
+use metafolder_daemon::forest::{Forest, NameFolding};
 use metafolder_daemon::log::Writer;
 use metafolder_daemon::relpath::RelPath;
 use metafolder_daemon::store::Rows;
@@ -218,7 +218,7 @@ fn the_rule_index_answers_like_the_chain_walk() {
     for _ in 0..60 {
         let (conn, _dir, tracked) = generate(&mut rng);
         let cache = Forest::new(false);
-        let rules = WatchRules::load(&conn, false).unwrap();
+        let rules = WatchRules::load(&conn, NameFolding::EXACT).unwrap();
         // Every tracked path, an untracked child of each, and one deeper.
         let mut probes: Vec<String> = Vec::new();
         for p in &tracked {
@@ -271,12 +271,38 @@ fn a_case_insensitive_repository_finds_its_rules_whatever_the_case() {
     .unwrap();
     w.commit().unwrap();
 
-    let insensitive = WatchRules::load(&conn, true).unwrap();
+    let insensitive = WatchRules::load(&conn, NameFolding::CASE).unwrap();
     assert!(!insensitive.is_eligible(&RelPath::from_display("/cache/x")).unwrap());
     assert!(!insensitive.is_eligible(&RelPath::from_display("/CACHE/x")).unwrap());
-    let sensitive = WatchRules::load(&conn, false).unwrap();
+    let sensitive = WatchRules::load(&conn, NameFolding::EXACT).unwrap();
     assert!(sensitive.is_eligible(&RelPath::from_display("/cache/x")).unwrap());
     assert!(!sensitive.is_eligible(&RelPath::from_display("/Cache/x")).unwrap());
+}
+
+#[test]
+fn a_normalisation_insensitive_repository_finds_its_rules_in_either_form() {
+    let (mut conn, _conn_dir) = common::kv::store();
+    let mut w = Writer::begin(&mut conn, None).unwrap();
+    let root = w
+        .create_metarecord(vec![
+            Field::new("mfr_path", Value::TreeRef { parent: None, name: "".into() }),
+            Field::new("mf_watch", Value::Bool(true)),
+        ])
+        .unwrap()
+        .uuid;
+    // `Été` composed in the rule, decomposed in the path the watcher reports.
+    w.create_metarecord(vec![
+        Field::new("mfr_path", Value::TreeRef { parent: Some(root), name: "\u{c9}t\u{e9}".into() }),
+        Field::new("mf_watch", Value::Bool(false)),
+    ])
+    .unwrap();
+    w.commit().unwrap();
+
+    let nfd = RelPath::from_display("/E\u{301}te\u{301}/x");
+    let norm = WatchRules::load(&conn, NameFolding { case: false, normalization: true }).unwrap();
+    assert!(!norm.is_eligible(&nfd).unwrap());
+    let exact = WatchRules::load(&conn, NameFolding::EXACT).unwrap();
+    assert!(exact.is_eligible(&nfd).unwrap());
 }
 
 #[test]
@@ -299,7 +325,7 @@ fn a_name_that_is_not_text_is_matched_by_its_bytes() {
     .unwrap();
     w.commit().unwrap();
 
-    let rules = WatchRules::load(&conn, false).unwrap();
+    let rules = WatchRules::load(&conn, NameFolding::EXACT).unwrap();
     let inside = RelPath::root().child(raw).child(TreeName::from("f"));
     assert!(!rules.is_eligible(&inside).unwrap());
     // A look-alike whose name is the replacement character is another file.
@@ -336,7 +362,7 @@ fn a_path_given_as_text_is_read_both_ways_like_the_forest_reads_it() {
     .unwrap();
     w.commit().unwrap();
 
-    let rules = WatchRules::load(&conn, false).unwrap();
+    let rules = WatchRules::load(&conn, NameFolding::EXACT).unwrap();
     let eligible = |text: &str| rules.explain(&rules.rel_of_text(text)).unwrap();
     let escaped = eligible("/d%E9/f");
     assert!(!escaped.eligible, "{escaped:?}");
@@ -389,7 +415,7 @@ fn touches_names_the_rule_carriers_and_their_ancestors_only() {
         .uuid;
     w.commit().unwrap();
 
-    let rules = WatchRules::load(&conn, false).unwrap();
+    let rules = WatchRules::load(&conn, NameFolding::EXACT).unwrap();
     let p = RelPath::from_display;
     assert!(rules.touches(&p("/cfg")));
     assert!(rules.touches(&p("/cfg/db")));

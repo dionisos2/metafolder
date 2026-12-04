@@ -17,7 +17,8 @@ At `init` and at every load, the daemon asks the filesystem holding the ''root''
 # only a root with no such entry — an empty one with an external `.metafolder` — falls back to creating a probe file in `.metafolder/internal/` and reading it back through another casing. That answers for the root only when both are on the same filesystem; when they are not, the repository counts as case-sensitive (with a warning) until a load finds an entry.
 
 The answer lives in memory for as long as the repository is loaded; nothing is written
-to the store. `mf repo load` shows the phase (`probe case sensitivity`).
+to the store. `mf repo load` shows the phase (`probe name folding`), shared with the probe
+of [[Unicode normalisation of names]], which works the same way.
 
 !! What it changes
 
@@ -33,6 +34,6 @@ that are valid UTF-8: two names differing in an undecodable byte stay two names
 !! Limits
 
 * ''One answer per repository.'' A case-insensitive volume mounted inside a case-sensitive root (or the reverse), and Linux's per-directory case folding (`chattr +F` on ext4), get the root's answer.
-* ''Folding is not the filesystem's.'' APFS and NTFS use their own case tables; Unicode lowercasing agrees with them on every ordinary name, not on every corner of Unicode. Nor does it compare names up to Unicode normalisation ([[Platform open questions]]).
+* ''Folding is not the filesystem's.'' APFS and NTFS use their own case tables; Unicode lowercasing agrees with them on every ordinary name, not on every corner of Unicode. Unicode normalisation is folded separately, where the filesystem ignores it ([[Unicode normalisation of names]]).
 * ''A repository moved'' to a filesystem of the other kind is re-probed at its next load. Moved from Linux to a case-insensitive disk, two siblings differing only in case cannot both exist there any more; a lookup that could name either returns the first.
 * The probe's first step can be fooled by a hard link whose name differs from its twin only in case, on a case-sensitive filesystem.

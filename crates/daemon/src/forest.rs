@@ -66,17 +66,52 @@ pub enum PathForm {
     Escaped,
 }
 
-/// The map key for a name: its exact bytes, with the *decodable* runs
-/// lowercased when the filesystem is case-insensitive. Shared with the rule
-/// index ([`crate::eligibility::WatchRules`]), which must find a path exactly
-/// where the store does.
+/// Which differences between two names a repository's filesystem ignores,
+/// probed at load: case (doc "Case sensitivity") and Unicode normalisation
+/// (doc "Unicode normalisation of names"). Lookups fall back to comparing the
+/// folded names; the stored name always keeps its bytes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NameFolding {
+    /// `Photo.jpg` is `photo.jpg` (macOS, Windows).
+    pub case: bool,
+    /// A composed `é` is the decomposed `e` + accent (macOS).
+    pub normalization: bool,
+}
+
+impl NameFolding {
+    /// Names equal only byte for byte (Linux).
+    pub const EXACT: Self = Self { case: false, normalization: false };
+    /// Case ignored, normalisation not (Windows).
+    pub const CASE: Self = Self { case: true, normalization: false };
+
+    /// Whether anything is folded, i.e. whether a lookup needs its fallback.
+    pub fn folds(self) -> bool {
+        self.case || self.normalization
+    }
+
+    /// The folded form of a text: lowercased, then composed (NFC) — in that
+    /// order, since lowercasing may leave a combining mark of its own.
+    pub fn fold(self, text: &str) -> String {
+        let lower = if self.case { text.to_lowercase() } else { text.to_owned() };
+        if self.normalization {
+            icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(&lower).into_owned()
+        } else {
+            lower
+        }
+    }
+}
+
+/// The map key for a name: its exact bytes, with the *decodable* runs folded
+/// as the filesystem does ([`NameFolding`]). Shared with the rule index
+/// ([`crate::eligibility::WatchRules`]), which must find a path exactly where
+/// the store does.
 ///
 /// Folding only what decodes is what keeps two names differing in an
 /// undecodable byte apart: lowercasing the lossy text would map both onto
 /// the same replacement character and merge two distinct files.
-pub fn normalize_name(name: &TreeName, case_insensitive: bool) -> Vec<u8> {
+pub fn normalize_name(name: &TreeName, folding: NameFolding) -> Vec<u8> {
     let bytes = name.as_bytes();
-    if !case_insensitive {
+    if !folding.folds() {
         return bytes.to_vec();
     }
     let mut out = Vec::with_capacity(bytes.len());
@@ -84,14 +119,14 @@ pub fn normalize_name(name: &TreeName, case_insensitive: bool) -> Vec<u8> {
     loop {
         match std::str::from_utf8(rest) {
             Ok(text) => {
-                out.extend_from_slice(text.to_lowercase().as_bytes());
+                out.extend_from_slice(folding.fold(text).as_bytes());
                 return out;
             }
             Err(err) => {
                 let (good, bad) = rest.split_at(err.valid_up_to());
                 // `good` is valid UTF-8 by construction.
                 out.extend_from_slice(
-                    std::str::from_utf8(good).unwrap_or_default().to_lowercase().as_bytes(),
+                    folding.fold(std::str::from_utf8(good).unwrap_or_default()).as_bytes(),
                 );
                 // The undecodable bytes pass through untouched: they are
                 // what distinguishes this name from its look-alike.
@@ -103,16 +138,21 @@ pub fn normalize_name(name: &TreeName, case_insensitive: bool) -> Vec<u8> {
     }
 }
 
-/// The forest lookups of one repository: its case sensitivity, which decides
-/// how a typed name is matched. Holds nothing else (see the module doc).
+/// The forest lookups of one repository: what its filesystem folds, which
+/// decides how a name is matched. Holds nothing else (see the module doc).
 #[derive(Debug, Clone, Copy)]
 pub struct Forest {
-    case_insensitive: bool,
+    folding: NameFolding,
 }
 
 impl Forest {
+    /// Lookups folding case or not, never normalisation.
     pub fn new(case_insensitive: bool) -> Self {
-        Self { case_insensitive }
+        Self::with_folding(NameFolding { case: case_insensitive, normalization: false })
+    }
+
+    pub fn with_folding(folding: NameFolding) -> Self {
+        Self { folding }
     }
 
     /// Resolves a path string to a metarecord UUID. Path format: components
@@ -292,8 +332,8 @@ impl Forest {
                 continue;
             }
             let mut found = store.child_by_bytes(field, cur, name.as_bytes())?;
-            if found.is_none() && self.case_insensitive && name.is_exact() {
-                found = store.child_by_text(field, cur, &name.display(), true)?;
+            if found.is_none() && self.folding.folds() && name.is_exact() {
+                found = store.child_by_text(field, cur, &name.display(), self.folding)?;
             }
             match found {
                 Some(uuid) => cur = Some(uuid),
@@ -481,12 +521,11 @@ impl Forest {
             // with the byte 0xE9 both store — comparing it would confuse the two
             // readings the caller just asked to tell apart.
             let mut found = store.child_by_bytes(field, parent, name.as_bytes())?;
-            if found.is_none() && self.case_insensitive {
-                // Only a case-insensitive filesystem needs the text compare, for
-                // its case folding; it cannot distinguish the two readings,
+            if found.is_none() && self.folding.folds() {
+                // Only a folding filesystem needs the text compare (case,
+                // normalisation); it cannot distinguish the two readings,
                 // which is why it is the fallback rather than the rule.
-                found =
-                    store.child_by_text(field, parent, &name.display(), self.case_insensitive)?;
+                found = store.child_by_text(field, parent, &name.display(), self.folding)?;
             }
             hits.extend(found);
         }
@@ -538,17 +577,12 @@ impl Forest {
         };
         for name in rel.components() {
             // The exact bytes first: one key. The text compare reads every
-            // sibling, so it is only the fallback a case-insensitive
-            // filesystem needs for its folding (doc "Case sensitivity"), and
-            // only for a name that is text.
+            // sibling, so it is only the fallback a folding filesystem
+            // needs (doc "Case sensitivity", doc "Unicode normalisation of
+            // names"), and only for a name that is text.
             let mut found = store.child_by_bytes(field, Some(cur), name.as_bytes())?;
-            if found.is_none() && self.case_insensitive && name.is_exact() {
-                found = store.child_by_text(
-                    field,
-                    Some(cur),
-                    &name.display(),
-                    self.case_insensitive,
-                )?;
+            if found.is_none() && self.folding.folds() && name.is_exact() {
+                found = store.child_by_text(field, Some(cur), &name.display(), self.folding)?;
             }
             match found {
                 Some(uuid) => cur = uuid,
@@ -582,10 +616,10 @@ impl Forest {
         }
     }
 
-    /// Whether names are compared case-insensitively (the filesystem's own
+    /// What names are compared regardless of (the filesystem's own
     /// behaviour, probed at load).
-    pub fn is_case_insensitive(&self) -> bool {
-        self.case_insensitive
+    pub fn folding(&self) -> NameFolding {
+        self.folding
     }
 }
 

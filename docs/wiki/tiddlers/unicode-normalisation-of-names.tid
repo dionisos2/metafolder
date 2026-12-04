@@ -1,0 +1,49 @@
+title: Unicode normalisation of names
+tags: Platform
+kind: reference
+summary: On a filesystem that ignores Unicode normalisation (macOS), lookups also match a name written in its other form (composed or decomposed), while the stored name keeps its bytes.
+
+An accented letter has two spellings in Unicode: ''composed'' (NFC), `é` as one code
+point, and ''decomposed'' (NFD), `e` followed by a combining accent. Both show the same
+`café`; their bytes differ. Linux filesystems and NTFS keep whichever bytes they are
+given and tell the two apart. macOS ones do not: HFS+ stores names decomposed, APFS
+keeps the bytes given but finds a name in either form. A repository written on Linux
+and opened on a Mac, or a program that hands over a name in the other form, would
+otherwise miss the metarecord a lookup by bytes was meant to find.
+
+Decided December 2026 (user): the stored name keeps its exact bytes ([[Tree names]]);
+lookups compare normalisation-insensitively, as they compare case on a
+case-insensitive filesystem. Normalising names at the filesystem boundary was set
+aside: the name stored would no longer be the one on disk.
+
+!! The probe
+
+At `init` and at every load, alongside the case probe and the same way
+([[Case sensitivity]]): an entry of the root whose name changes between NFC and NFD is
+looked up in its other form — the same file means the filesystem ignores
+normalisation. Few roots hold an accented name at their top, so the usual answer comes
+from a probe file written in `.metafolder/internal/` in one form and read back in the
+other, then removed. With an external `.metafolder` on another filesystem and no such
+entry, the repository counts as telling the forms apart, silently (the case probe
+warns, the empty root being rare there). `mf repo load` shows both probes as one phase,
+`probe name folding`.
+
+!! What it changes
+
+Exactly what case folding changes, through the same fallback: a lookup — the watcher's
+and reconcile's, `POST /repos/:repo/tree/resolve-path`, the GUI's navigation, a follow
+target — first matches the exact bytes, and on a normalisation-insensitive repository
+then compares the names composed (NFC). The watch rules index keys its paths by the same
+folding ([[The watch rule index]]). When both apply (APFS by default), a name is
+lowercased, then composed.
+
+The stored name, `mfr_path` and comparisons are untouched: `mfr_path:path = "/café"` and
+a regex compare the stored text as it is, on every repository ([[Field aspects]]).
+
+!! Limits
+
+The same as case folding's: one answer per repository, a repository moved to a
+filesystem of the other kind re-probed at its next load, two siblings differing only in
+form (possible on Linux) reachable by a lookup in a third spelling as the first found.
+Only canonical equivalence is folded (NFC), never compatibility (`ﬁ` is not `fi`), as
+the filesystems do.

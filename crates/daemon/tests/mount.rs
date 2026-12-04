@@ -37,9 +37,15 @@ fn setup(prefix: &str) -> (Arc<RepoState>, TempDir) {
     let repo_state = Arc::new(RepoState::from_opened_with(opened, &common::settings()));
     let root_uuid = {
         let conn = repo_state.conn.lock().unwrap();
-        metafolder_daemon::store::Rows::child_by_text(&conn, "mfr_path", None, "", false)
-            .unwrap()
-            .unwrap()
+        metafolder_daemon::store::Rows::child_by_text(
+            &conn,
+            "mfr_path",
+            None,
+            "",
+            metafolder_daemon::forest::NameFolding::EXACT,
+        )
+        .unwrap()
+        .unwrap()
     };
     {
         let mut conn = repo_state.conn.lock().unwrap();
@@ -276,9 +282,15 @@ fn setup_app(prefix: &str) -> (Router, Arc<AppState>, Arc<RepoState>, String, Te
     let repo = state.repo(uuid).unwrap();
     let root_uuid = {
         let conn = repo.conn.lock().unwrap();
-        metafolder_daemon::store::Rows::child_by_text(&conn, "mfr_path", None, "", false)
-            .unwrap()
-            .unwrap()
+        metafolder_daemon::store::Rows::child_by_text(
+            &conn,
+            "mfr_path",
+            None,
+            "",
+            metafolder_daemon::forest::NameFolding::EXACT,
+        )
+        .unwrap()
+        .unwrap()
     };
     {
         let mut conn = repo.conn.lock().unwrap();

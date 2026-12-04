@@ -25,6 +25,8 @@ form_urlencoded = { version = "1" }
 futures-core = { version = "0.3" }
 http = { version = "1" }
 httparse = { version = "1" }
+icu_locale_core = { version = "2", default-features = false, features = ["zerovec"] }
+icu_normalizer = { version = "2" }
 icu_properties = { version = "2" }
 memchr = { version = "2" }
 percent-encoding = { version = "2" }
@@ -40,12 +42,14 @@ smallvec = { version = "1", default-features = false, features = ["const_new"] }
 stable_deref_trait = { version = "1" }
 sync_wrapper = { version = "1", default-features = false, features = ["futures"] }
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
+tinystr = { version = "0.8", default-features = false, features = ["zerovec"] }
 toml_datetime = { version = "1", features = ["serde"] }
 toml_parser = { version = "1" }
 toml_writer = { version = "1" }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 winnow = { version = "1" }
+zerotrie = { version = "0.2", default-features = false, features = ["yoke", "zerofrom"] }
 
 [build-dependencies]
 base64 = { version = "0.23" }
@@ -55,6 +59,8 @@ crc32fast = { version = "1" }
 fastrand = { version = "2" }
 form_urlencoded = { version = "1" }
 http = { version = "1" }
+icu_locale_core = { version = "2", default-features = false, features = ["zerovec"] }
+icu_normalizer = { version = "2" }
 icu_properties = { version = "2" }
 memchr = { version = "2" }
 percent-encoding = { version = "2" }
@@ -71,11 +77,13 @@ stable_deref_trait = { version = "1" }
 syn-7b89eefb6aaa9bf3 = { package = "syn", version = "3", features = ["extra-traits", "fold", "full", "visit"] }
 syn-f595c2ba2a3f28df = { package = "syn", version = "2", features = ["extra-traits", "full", "visit"] }
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
+tinystr = { version = "0.8", default-features = false, features = ["zerovec"] }
 toml_datetime = { version = "1", features = ["serde"] }
 toml_parser = { version = "1" }
 toml_writer = { version = "1" }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 winnow = { version = "1" }
+zerotrie = { version = "0.2", default-features = false, features = ["yoke", "zerofrom"] }
 
 ### END HAKARI SECTION

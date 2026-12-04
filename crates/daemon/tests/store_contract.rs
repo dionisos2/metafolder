@@ -4,6 +4,7 @@
 //! backend; a second one would run this same file.
 
 use metafolder_core::metarecord::{Field, Value};
+use metafolder_daemon::forest::NameFolding;
 use metafolder_daemon::kvstore::KvStore;
 use metafolder_daemon::log::Writer;
 use metafolder_daemon::store::Handle;
@@ -366,14 +367,21 @@ fn a_child_is_found_by_its_bytes_or_its_text() {
     assert_eq!(tx.child_by_bytes("loc", None, b"").unwrap(), Some(root));
     assert_eq!(tx.child_by_bytes("loc", Some(root), b"Photos").unwrap(), Some(a));
     assert_eq!(tx.child_by_bytes("loc", Some(root), b"photos").unwrap(), None);
-    assert_eq!(tx.child_by_text("loc", Some(root), "Photos", false).unwrap(), Some(a));
-    assert_eq!(tx.child_by_text("loc", Some(root), "photos", false).unwrap(), None);
-    assert_eq!(tx.child_by_text("loc", Some(root), "PHOTOS", true).unwrap(), Some(a));
+    assert_eq!(tx.child_by_text("loc", Some(root), "Photos", NameFolding::EXACT).unwrap(), Some(a));
+    assert_eq!(tx.child_by_text("loc", Some(root), "photos", NameFolding::EXACT).unwrap(), None);
+    assert_eq!(tx.child_by_text("loc", Some(root), "PHOTOS", NameFolding::CASE).unwrap(), Some(a));
     // The fold is Unicode, as the watch rule index's (doc "Case sensitivity"),
     // not SQLite's ASCII-only NOCASE.
-    assert_eq!(tx.child_by_text("loc", Some(root), "ÉTÉ", true).unwrap(), Some(e));
-    assert_eq!(tx.child_by_text("loc", Some(root), "ÉTÉ", false).unwrap(), None);
-    assert_eq!(tx.child_by_text("loc", Some(root), "Été", true).unwrap(), Some(e));
+    assert_eq!(tx.child_by_text("loc", Some(root), "ÉTÉ", NameFolding::CASE).unwrap(), Some(e));
+    assert_eq!(tx.child_by_text("loc", Some(root), "ÉTÉ", NameFolding::EXACT).unwrap(), None);
+    assert_eq!(tx.child_by_text("loc", Some(root), "Été", NameFolding::CASE).unwrap(), Some(e));
+    // Normalisation folds the decomposed form onto the composed one stored
+    // (doc "Unicode normalisation of names"); case folding alone does not.
+    let nfd = "E\u{301}te\u{301}";
+    let norm = NameFolding { case: false, normalization: true };
+    assert_eq!(tx.child_by_text("loc", Some(root), nfd, norm).unwrap(), Some(e));
+    assert_eq!(tx.child_by_text("loc", Some(root), nfd, NameFolding::CASE).unwrap(), None);
+    assert_eq!(tx.child_by_text("loc", Some(root), "ÉTÉ", norm).unwrap(), None);
 
     assert_eq!(tx.positions("loc", a).unwrap(), [(Some(root), "Photos".to_string())]);
     assert_eq!(tx.positions("loc", root).unwrap(), [(None, String::new())]);

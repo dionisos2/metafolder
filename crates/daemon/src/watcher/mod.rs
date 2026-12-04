@@ -976,7 +976,7 @@ mod tests {
         }
 
         fn rules(&self) -> WatchRules {
-            WatchRules::load(&self.conn, false).unwrap()
+            WatchRules::load(&self.conn, crate::forest::NameFolding::EXACT).unwrap()
         }
 
         /// Gives `rel` its own metarecord carrying `mfr_watch_exceeded`.

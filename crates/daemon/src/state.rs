@@ -51,7 +51,7 @@ pub struct RepoState {
     /// the single source of truth for uniqueness and the repo listing.
     pub name: Mutex<String>,
     pub metafolder_dir: PathBuf,
-    pub case_insensitive: bool,
+    pub folding: crate::forest::NameFolding,
     /// Watcher + executor; None until started (or in unit tests).
     pub handles: Mutex<Option<RepoHandles>>,
     /// Loaded user schema; replaced atomically on reload (doc "Schema").
@@ -244,11 +244,11 @@ impl RepoState {
         Self {
             conn: Mutex::new(opened.conn),
             // No forest in memory: the store answers (doc "The forest in the store").
-            tree: Forest::new(opened.case_insensitive),
+            tree: Forest::with_folding(opened.folding),
             config: opened.config,
             name,
             metafolder_dir: opened.metafolder_dir,
-            case_insensitive: opened.case_insensitive,
+            folding: opened.folding,
             handles: Mutex::new(None),
             schema: Mutex::new(None),
             metadata_map: Mutex::new(crate::metadata_map::MetadataMap::default()),
@@ -469,7 +469,7 @@ impl RepoState {
             }
         }
         let _phase = metafolder_core::slowlog::phase("rules.load");
-        let rules = Arc::new(crate::eligibility::WatchRules::load(conn, self.case_insensitive)?);
+        let rules = Arc::new(crate::eligibility::WatchRules::load(conn, self.folding)?);
         let mut slot = self.watch_rules.lock_recover();
         slot.rules = Some(rules.clone());
         slot.valid_at = Some(rules.head());
@@ -500,7 +500,7 @@ impl RepoState {
         };
         let result = if moved_a_rule {
             let _phase = metafolder_core::slowlog::phase("settle.rules");
-            crate::eligibility::WatchRules::load(conn, self.case_insensitive).map(|rules| {
+            crate::eligibility::WatchRules::load(conn, self.folding).map(|rules| {
                 let mut slot = self.watch_rules.lock_recover();
                 slot.valid_at = Some(rules.head());
                 slot.rules = Some(Arc::new(rules));

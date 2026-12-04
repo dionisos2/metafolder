@@ -28,9 +28,10 @@ pub struct OpenedRepo {
     pub config: RepoConfig,
     pub conn: crate::store::Handle,
     pub metafolder_dir: PathBuf,
-    /// Whether the repository's filesystem matches names case-insensitively
-    /// (probed at init/load time; doc "Case sensitivity").
-    pub case_insensitive: bool,
+    /// What the repository's filesystem ignores when it matches names: case,
+    /// Unicode normalisation (probed at init/load time; doc "Case
+    /// sensitivity", doc "Unicode normalisation of names").
+    pub folding: crate::forest::NameFolding,
 }
 
 impl std::fmt::Debug for OpenedRepo {
@@ -42,50 +43,24 @@ impl std::fmt::Debug for OpenedRepo {
     }
 }
 
-/// Probes the case sensitivity of the filesystem holding `root` (doc "Case
-/// sensitivity").
-///
-/// First without writing anything: an entry of the root reached again through
-/// its case-swapped name, as the same file, is a case-insensitive filesystem;
-/// not found, or another file, a case-sensitive one. Only a root with no entry
-/// to try (a fresh, empty one outside the standard form) falls back to creating
-/// a probe file in `internal/` — which answers for the root only when both are
-/// on the same filesystem; otherwise the repository counts as case-sensitive
-/// until a load finds an entry.
-fn probe_case_insensitive(root: &Path, internal_dir: &Path, repo: uuid::Uuid) -> bool {
-    if let Some(answer) = probe_root_entries(root) {
-        return answer;
-    }
-    if !same_filesystem(root, internal_dir) {
-        crate::diagnostics::warn_for(
-            "repo",
-            format!(
-                "cannot probe the case sensitivity of {}: it is empty and .metafolder is on \
-                 another filesystem; treated as case-sensitive until a load finds an entry",
-                root.display()
-            ),
-            repo,
-        );
-        return false;
-    }
-    let lower = internal_dir.join(".case_probe_a");
-    let upper = internal_dir.join(".CASE_PROBE_A");
-    if std::fs::write(&lower, b"").is_err() {
-        return false;
-    }
-    let insensitive = upper.exists();
-    let _ = std::fs::remove_file(&lower);
-    insensitive
+/// One way two names can differ that a filesystem may ignore.
+struct Difference {
+    /// What is probed, for the warning.
+    what: &'static str,
+    /// The name spelled the other way; the same text when that changes nothing.
+    other: fn(&str) -> String,
+    /// Two names differing only that way, for the probe file.
+    probe_file: (&'static str, &'static str),
+    /// Whether not being able to probe deserves a warning: only when it is
+    /// rare (an empty root), not when it is the usual case.
+    warn_unprobed: bool,
 }
 
-/// The read-only half of the probe: `None` when no entry of `root` has a name
-/// whose case can be swapped.
-fn probe_root_entries(root: &Path) -> Option<bool> {
-    for entry in std::fs::read_dir(root).ok()?.flatten() {
-        let name = entry.file_name();
-        let Some(text) = name.to_str() else { continue };
-        let swapped: String = text
-            .chars()
+/// Case: `Photo.jpg` and `pHOTO.JPG` (doc "Case sensitivity").
+const CASE: Difference = Difference {
+    what: "case sensitivity",
+    other: |text| {
+        text.chars()
             .map(|c| {
                 if c.is_lowercase() {
                     c.to_uppercase().to_string()
@@ -93,17 +68,88 @@ fn probe_root_entries(root: &Path) -> Option<bool> {
                     c.to_lowercase().to_string()
                 }
             })
-            .collect();
-        if swapped == text {
+            .collect()
+    },
+    probe_file: (".case_probe_a", ".CASE_PROBE_A"),
+    warn_unprobed: true,
+};
+
+/// Normalisation: a composed `é` and `e` + combining accent (doc "Unicode
+/// normalisation of names"). Few roots hold an accented name at their top, so
+/// the probe file is the usual answer: not worth a warning when it cannot be.
+const NORMALIZATION: Difference = Difference {
+    what: "Unicode normalisation",
+    other: |text| {
+        let nfc = icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(text);
+        if nfc != text {
+            return nfc.into_owned();
+        }
+        icu_normalizer::DecomposingNormalizerBorrowed::new_nfd().normalize(text).into_owned()
+    },
+    probe_file: (".norm_probe_\u{e9}", ".norm_probe_e\u{301}"),
+    warn_unprobed: false,
+};
+
+/// What the filesystem holding `root` ignores when it matches names.
+fn probe_folding(root: &Path, internal_dir: &Path, repo: uuid::Uuid) -> crate::forest::NameFolding {
+    crate::forest::NameFolding {
+        case: probe_ignores(root, internal_dir, repo, &CASE),
+        normalization: probe_ignores(root, internal_dir, repo, &NORMALIZATION),
+    }
+}
+
+/// Whether the filesystem holding `root` ignores `diff` between two names
+/// (doc "Case sensitivity").
+///
+/// First without writing anything: an entry of the root reached again through
+/// its name spelled the other way, as the same file, means it does; not found,
+/// or another file, that it does not. Only a root with no entry to try falls
+/// back to creating a probe file in `internal/` — which answers for the root
+/// only when both are on the same filesystem; otherwise the repository counts
+/// as telling the names apart until a load finds an entry.
+fn probe_ignores(root: &Path, internal_dir: &Path, repo: uuid::Uuid, diff: &Difference) -> bool {
+    if let Some(answer) = probe_root_entries(root, diff) {
+        return answer;
+    }
+    if !same_filesystem(root, internal_dir) {
+        if diff.warn_unprobed {
+            crate::diagnostics::warn_for(
+                "repo",
+                format!(
+                    "cannot probe the {} of {}: it is empty and .metafolder is on another \
+                     filesystem; names are told apart until a load finds an entry",
+                    diff.what,
+                    root.display()
+                ),
+                repo,
+            );
+        }
+        return false;
+    }
+    let (one, other) = diff.probe_file;
+    let written = internal_dir.join(one);
+    if std::fs::write(&written, b"").is_err() {
+        return false;
+    }
+    let ignores = internal_dir.join(other).exists();
+    let _ = std::fs::remove_file(&written);
+    ignores
+}
+
+/// The read-only half of the probe: `None` when no entry of `root` has a name
+/// that `diff` can spell another way.
+fn probe_root_entries(root: &Path, diff: &Difference) -> Option<bool> {
+    for entry in std::fs::read_dir(root).ok()?.flatten() {
+        let name = entry.file_name();
+        let Some(text) = name.to_str() else { continue };
+        let other = (diff.other)(text);
+        if other == text {
             continue;
         }
         if metafolder_core::file_identity::of(&entry.path(), false).is_none() {
             continue;
         }
-        return Some(metafolder_core::file_identity::same_entry(
-            &entry.path(),
-            &root.join(&swapped),
-        ));
+        return Some(metafolder_core::file_identity::same_entry(&entry.path(), &root.join(&other)));
     }
     None
 }
@@ -192,8 +238,8 @@ pub fn init_repository(
         Box::new(crate::kvstore::KvStore::open(&internal_dir.join(KV_DIR))?);
     create_root_entry(&mut conn)?;
 
-    let case_insensitive = probe_case_insensitive(&config.root, &internal_dir, config.repo_uuid);
-    Ok(OpenedRepo { config, conn, metafolder_dir, case_insensitive })
+    let folding = probe_folding(&config.root, &internal_dir, config.repo_uuid);
+    Ok(OpenedRepo { config, conn, metafolder_dir, folding })
 }
 
 /// The repository's configuration, under `.metafolder/` (doc "Repository
@@ -347,9 +393,9 @@ pub fn load_repository(locator: RepoLocator) -> Result<OpenedRepo> {
     // After the store is held, so that its holder file is written: a borrow
     // marks the repository, then reads the holder (doc "Cross-machine sync").
     crate::borrow::refuse_if_borrowed(&metafolder_dir)?;
-    let case_insensitive = {
-        let _p = Phase::begin(&who, "probe case sensitivity");
-        probe_case_insensitive(&config.root, &internal_dir, config.repo_uuid)
+    let folding = {
+        let _p = Phase::begin(&who, "probe name folding");
+        probe_folding(&config.root, &internal_dir, config.repo_uuid)
     };
-    Ok(OpenedRepo { config, conn, metafolder_dir, case_insensitive })
+    Ok(OpenedRepo { config, conn, metafolder_dir, folding })
 }

@@ -13,7 +13,7 @@ use metafolder_core::metarecord::{TreeName, Value};
 use regex::Regex;
 use uuid::Uuid;
 
-use crate::forest::{normalize_name, Forest};
+use crate::forest::{normalize_name, Forest, NameFolding};
 use crate::relpath::RelPath;
 use crate::store::{Rows, Store};
 
@@ -136,7 +136,7 @@ pub fn is_eligible(conn: &dyn Store, cache: &Forest, rel_path: &str) -> Result<b
 
 /// [`WatchRules::explain`] on rules read afresh.
 pub fn explain(conn: &dyn Store, cache: &Forest, rel_path: &str) -> Result<Explanation> {
-    let rules = WatchRules::load(conn, cache.is_case_insensitive())?;
+    let rules = WatchRules::load(conn, cache.folding())?;
     rules.explain(&rules.rel_of_text(rel_path))
 }
 
@@ -146,7 +146,7 @@ pub fn effective_ignore(
     cache: &Forest,
     rel_path: &str,
 ) -> Result<EffectiveIgnore> {
-    let rules = WatchRules::load(conn, cache.is_case_insensitive())?;
+    let rules = WatchRules::load(conn, cache.folding())?;
     Ok(rules.effective_ignore(&rules.rel_of_text(rel_path)))
 }
 
@@ -177,7 +177,7 @@ struct Carrier {
 /// recorded as [`Self::head`].
 #[derive(Debug)]
 pub struct WatchRules {
-    case_insensitive: bool,
+    folding: NameFolding,
     head: Option<i64>,
     carriers: HashMap<Key, Carrier>,
     /// The carriers' keys and every prefix of them: the paths whose move or
@@ -192,7 +192,7 @@ pub struct WatchRules {
 impl WatchRules {
     /// Reads the rules from `store`: the holders of the three fields and their
     /// paths — proportional to the number of rules, not to the repository.
-    pub fn load(store: &dyn Store, case_insensitive: bool) -> Result<Self> {
+    pub fn load(store: &dyn Store, folding: NameFolding) -> Result<Self> {
         let head = store.head()?;
         let mut holders: Vec<Uuid> = Vec::new();
         for name in ["mf_watch", "mf_ignore", WATCH_EXCEEDED] {
@@ -202,7 +202,7 @@ impl WatchRules {
         holders.dedup();
 
         let mut rules = Self {
-            case_insensitive,
+            folding,
             head,
             carriers: HashMap::new(),
             anchors: HashSet::new(),
@@ -234,8 +234,7 @@ impl WatchRules {
                 continue; // Orphaned: no path, so it governs none.
             };
             rules.affected.extend(placement.chain.iter().copied());
-            let key: Key =
-                placement.names.iter().map(|n| normalize_name(n, case_insensitive)).collect();
+            let key: Key = placement.names.iter().map(|n| normalize_name(n, folding)).collect();
             for depth in 0..=key.len() {
                 rules.anchors.insert(key[..depth].to_vec());
             }
@@ -266,7 +265,7 @@ impl WatchRules {
                     let escaped = TreeName::from_bytes(bytes);
                     let leads = |name: &TreeName| {
                         let mut k = key.clone();
-                        k.push(normalize_name(name, self.case_insensitive));
+                        k.push(normalize_name(name, self.folding));
                         self.anchors.contains(&k)
                     };
                     if leads(&escaped) && !leads(&verbatim) {
@@ -277,14 +276,14 @@ impl WatchRules {
                 }
                 None => verbatim,
             };
-            key.push(normalize_name(&chosen, self.case_insensitive));
+            key.push(normalize_name(&chosen, self.folding));
             rel = rel.child(chosen);
         }
         rel
     }
 
     fn key(&self, rel: &RelPath) -> Key {
-        rel.components().iter().map(|c| normalize_name(c, self.case_insensitive)).collect()
+        rel.components().iter().map(|c| normalize_name(c, self.folding)).collect()
     }
 
     /// The eligibility algorithm itself (doc "Eligibility"), keeping the reason it stopped at.

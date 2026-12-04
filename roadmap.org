@@ -90,8 +90,9 @@ public repository, so free, but kept sober), the timing pass included. Pushing
 to =origin2= stays the user's call each time.
 
 ** 3. macOS
-The same questions, plus the Unicode normalisation of names (HFS+ stores NFD,
-APFS compares normalisation-insensitively; doc "Platform open questions").
+The same questions. Names differing only in Unicode normalisation are matched
+where the filesystem ignores it (doc "Unicode normalisation of names"): the
+probe and the lookups are tested here by a hard link, to be seen on APFS.
 =.github/workflows/macos.yml= runs the tests on a =macos-latest= runner, by
 hand as the Windows one (=scripts/dev/port-ci.sh --os macos=): never run yet.
 

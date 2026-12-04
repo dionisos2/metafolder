@@ -3,7 +3,7 @@
 //! sensitivity, look-alike names.
 
 use metafolder_core::metarecord::{Field, TreeName, Value};
-use metafolder_daemon::forest::{Forest, PathForm};
+use metafolder_daemon::forest::{normalize_name, Forest, NameFolding, PathForm};
 use metafolder_daemon::log::Writer;
 use uuid::Uuid;
 
@@ -223,6 +223,78 @@ fn test_case_insensitive_resolution_folds_beyond_ascii() {
 
     let sensitive = Forest::new(false);
     assert_eq!(sensitive.resolve_path(&conn, "mfr_path", "/été").unwrap(), None);
+}
+
+// ── Unicode normalisation (doc "Unicode normalisation of names") ─────────────
+
+/// `Été` composed (NFC: one code point per accented letter) and decomposed
+/// (NFD: the letter, then the combining accent) — the same name on screen.
+const ETE_NFC: &str = "\u{c9}t\u{e9}";
+const ETE_NFD: &str = "E\u{301}te\u{301}";
+
+#[test]
+fn a_normalisation_insensitive_repository_finds_a_name_in_the_other_form() {
+    let (mut conn, _dir) = test_conn();
+    let root = tree_entry(&mut conn, "mfr_path", None, "");
+    let composed = tree_entry(&mut conn, "mfr_path", Some(root), ETE_NFC);
+    let decomposed = tree_entry(&mut conn, "mfr_path", Some(composed), "Nu\u{308}it");
+
+    let folding = NameFolding { case: false, normalization: true };
+    let forest = Forest::with_folding(folding);
+    // Typed, built by the daemon, held by a program: each lookup folds.
+    let typed = format!("/{ETE_NFD}/N\u{fc}it");
+    assert_eq!(forest.resolve_path(&conn, "mfr_path", &typed).unwrap(), Some(decomposed));
+    let rel = metafolder_daemon::relpath::RelPath::from_display(&format!("/{ETE_NFD}"));
+    assert_eq!(forest.resolve_rel(&conn, "mfr_path", &rel).unwrap(), Some(composed));
+    let path = metafolder_core::metarecord::TreePath::from_names(&[
+        TreeName::from(""),
+        TreeName::from(ETE_NFD),
+    ]);
+    assert_eq!(forest.resolve_exact(&conn, "mfr_path", &path).unwrap(), Some(composed));
+    // Normalisation is not case: another case stays another name.
+    assert_eq!(forest.resolve_path(&conn, "mfr_path", "/\u{e9}t\u{e9}").unwrap(), None);
+
+    // A repository whose filesystem tells the forms apart (Linux, NTFS) does too.
+    let exact = Forest::new(false);
+    assert_eq!(exact.resolve_path(&conn, "mfr_path", &typed).unwrap(), None);
+    assert_eq!(exact.resolve_rel(&conn, "mfr_path", &rel).unwrap(), None);
+    // Nor does case folding alone equate them.
+    assert_eq!(Forest::new(true).resolve_path(&conn, "mfr_path", &typed).unwrap(), None);
+}
+
+#[test]
+fn both_foldings_together_equate_another_case_in_the_other_form() {
+    // APFS by default: neither case nor normalisation tells two names apart.
+    let (mut conn, _dir) = test_conn();
+    let root = tree_entry(&mut conn, "mfr_path", None, "");
+    let summer = tree_entry(&mut conn, "mfr_path", Some(root), ETE_NFD);
+    let forest = Forest::with_folding(NameFolding { case: true, normalization: true });
+    assert_eq!(forest.resolve_path(&conn, "mfr_path", "/\u{e9}T\u{c9}").unwrap(), Some(summer));
+}
+
+#[test]
+fn the_stored_name_keeps_its_form() {
+    // Folding is for lookups only: the name read back is the bytes stored.
+    let (mut conn, _dir) = test_conn();
+    let root = tree_entry(&mut conn, "mfr_path", None, "");
+    let summer = tree_entry(&mut conn, "mfr_path", Some(root), ETE_NFD);
+    let forest = Forest::with_folding(NameFolding { case: false, normalization: true });
+    let names = forest.children_named(&conn, "mfr_path", root).unwrap();
+    assert_eq!(names, vec![(TreeName::from(ETE_NFD), summer)]);
+}
+
+#[test]
+fn the_rule_key_folds_as_the_lookups_do() {
+    let nfc = TreeName::from(ETE_NFC);
+    let nfd = TreeName::from(ETE_NFD);
+    let norm = NameFolding { case: false, normalization: true };
+    assert_eq!(normalize_name(&nfc, norm), normalize_name(&nfd, norm));
+    assert_ne!(normalize_name(&nfc, NameFolding::EXACT), normalize_name(&nfd, NameFolding::EXACT));
+    assert_ne!(normalize_name(&nfc, NameFolding::CASE), normalize_name(&nfd, NameFolding::CASE));
+    // An undecodable byte still keeps two names apart.
+    let a = TreeName::from_bytes(b"E\xcc\x81\xff".to_vec());
+    let b = TreeName::from_bytes(b"\xc3\x89\xfe".to_vec());
+    assert_ne!(normalize_name(&a, norm), normalize_name(&b, norm));
 }
 
 // ── Undecodable names (doc "Tree names") ─────────────────────────

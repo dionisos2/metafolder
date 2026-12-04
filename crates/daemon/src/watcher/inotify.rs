@@ -268,7 +268,7 @@ pub fn compute_watched_dirs_timed(
     let t = std::time::Instant::now();
     // Read once for the whole placement: every directory's eligibility is then
     // a lookup (doc "The watch rule index").
-    let rules = match WatchRules::load(conn, cache.is_case_insensitive()) {
+    let rules = match WatchRules::load(conn, cache.folding()) {
         Ok(rules) => rules,
         Err(err) => {
             crate::diagnostics::warn("watcher", format!("reading the watch rules failed: {err:#}"));
@@ -335,7 +335,7 @@ pub fn compute_watched_dirs_within(
     let mut out = HashSet::new();
     let mut frontier = Vec::new();
     let mut elig = std::time::Duration::ZERO;
-    let rules = match WatchRules::load(conn, cache.is_case_insensitive()) {
+    let rules = match WatchRules::load(conn, cache.folding()) {
         Ok(rules) => rules,
         Err(err) => {
             crate::diagnostics::warn("watcher", format!("reading the watch rules failed: {err:#}"));

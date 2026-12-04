@@ -157,7 +157,7 @@ fn test_case_sensitivity_probe() {
     // Standard Linux filesystems (ext4, tmpfs) are case-sensitive; on other
     // platforms the probe may legitimately return true.
     #[cfg(target_os = "linux")]
-    assert!(!opened.case_insensitive);
+    assert!(!opened.folding.case);
     // The probe runs inside internal/ and must not leave its file behind.
     for dir in [root.join(".metafolder"), root.join(".metafolder").join("internal")] {
         let leftovers: Vec<_> = std::fs::read_dir(dir)
@@ -186,10 +186,60 @@ fn test_the_case_probe_asks_the_root_filesystem_not_the_metafolder_one() {
 
     common::seed_config_at(&meta.join("meta"));
     let opened = repo::init_repository(&root, Some(&meta.join("meta")), None, false).unwrap();
-    assert!(opened.case_insensitive);
+    assert!(opened.folding.case);
     drop(opened);
     let loaded = repo::load_repository(RepoLocator::Metafolder(meta.join("meta"))).unwrap();
-    assert!(loaded.case_insensitive);
+    assert!(loaded.folding.case);
+}
+
+#[test]
+fn test_normalisation_probe() {
+    // Linux filesystems tell a composed name from its decomposed twin (doc
+    // "Unicode normalisation of names"); macOS ones do not.
+    let root = temp_dir("norm");
+    std::fs::write(root.join("caf\u{e9}.txt"), b"x").unwrap();
+    common::seed_config(&root);
+    let opened = repo::init_repository(&root, None, None, false).unwrap();
+    #[cfg(target_os = "linux")]
+    assert!(!opened.folding.normalization);
+    drop(opened);
+
+    // A root with no accented name: the probe writes in internal/, and must
+    // not leave its file behind.
+    let bare = temp_dir("norm_bare");
+    common::seed_config(&bare);
+    let opened = repo::init_repository(&bare, None, None, false).unwrap();
+    #[cfg(target_os = "linux")]
+    assert!(!opened.folding.normalization);
+    let internal = bare.join(".metafolder").join("internal");
+    let leftovers: Vec<_> = std::fs::read_dir(internal)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().contains("probe"))
+        .collect();
+    assert!(leftovers.is_empty(), "probe file must be cleaned up: {leftovers:?}");
+    drop(opened);
+}
+
+#[test]
+fn test_the_normalisation_probe_asks_the_root_filesystem() {
+    // No normalisation-insensitive filesystem here: the root shows what one
+    // would — a name reached through its other form, the same file.
+    let root = temp_dir("norm_root");
+    let meta = temp_dir("norm_meta");
+    let nfc = root.join("caf\u{e9}.txt");
+    let nfd = root.join("cafe\u{301}.txt");
+    std::fs::write(&nfc, b"x").unwrap();
+    // Already so on macOS.
+    if !nfd.exists() {
+        std::fs::hard_link(&nfc, &nfd).unwrap();
+    }
+    common::seed_config_at(&meta.join("meta"));
+    let opened = repo::init_repository(&root, Some(&meta.join("meta")), None, false).unwrap();
+    assert!(opened.folding.normalization);
+    drop(opened);
+    let loaded = repo::load_repository(RepoLocator::Metafolder(meta.join("meta"))).unwrap();
+    assert!(loaded.folding.normalization);
 }
 
 #[test]
