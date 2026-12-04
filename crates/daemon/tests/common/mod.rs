@@ -16,6 +16,7 @@
 pub mod engines;
 pub mod journey;
 pub mod kv;
+pub mod volume;
 
 /// The two watch sources a repository can run on (doc "Watch sources and regimes"): the inotify
 /// source, and the fanotify broker

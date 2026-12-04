@@ -62,7 +62,7 @@ Making the process long-path aware — the registry's `LongPathsEnabled` with a
 `longPathAware` manifest — would lift the store's limit only on a machine so set up;
 it is not done.
 
-The tests that exercise what only Unix has — a mode, a symlink, a name that is not UTF-8, the simulated broker, real mounts — are Linux's or Unix's (`cfg`); off Linux the watcher tests run on the notify source only. The bench is a Linux tool, not built for Windows.
+The tests that exercise what only Unix has — a mode, a symlink, a name that is not UTF-8, the simulated broker, real mounts beyond `tests/mount_volumes.rs` — are Linux's or Unix's (`cfg`); off Linux the watcher tests run on the notify source only. The bench is a Linux tool, not built for Windows.
 
 And the GUI, off Linux: ''no decoder helper'' — the web view decodes, draws the posters, says what it cannot play, and PDF.js draws a PDF's pages ([[Decoding media in the web view]]). Off Unix:  ''no workspace shell'' — its persistent `bash` runs over pipes, FIFOs and process groups, so a typed line is refused, naming why ([[shell panel]]) — kept so until metafolder has run on Windows (user decision, 4 December 2026): a PowerShell port would rewrite it untested, and the cheaper way, if wanted then, is Git Bash's `bash.exe` with a pipe for the FIFO; a path the shell gives back, and one quoted for it, are taken at their text.
 

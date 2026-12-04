@@ -30,10 +30,17 @@ snapshot is the signal to fall back.
 
 The repository root is never marked: its parent lies outside the repository.
 
-''Windows'': no device id is exposed, and a removable volume is usually a drive letter —
-its own repository root. Mount points are not detected there: `mfr_mount` is never
-written. A repository whose fields were written on Unix keeps them, and a Windows
-daemon still honours the freeze, which needs only the field and an "is something
-mounted here" answer.
+''Windows'': no mount table and no device id, but a volume can be mounted in an empty
+NTFS folder (`mountvol`, Disk Management), and the system names the volume mounted
+there (`GetVolumeNameForVolumeMountPointW`): a folder for which it names one is a mount
+point; a junction, the same kind of reparse point, names none. Such a folder is walked
+into as a directory, though `std` reports it as a link (`fsentry::is_dir_entry`).
+A removable volume given a drive letter instead is a repository root of its own.
+
+The same tests run on every platform with a real volume (`tests/mount_volumes.rs`,
+`common::volume`): a tmpfs in a user namespace on Linux, a virtual disk made by
+`diskpart` on Windows (an elevated process: the CI's runner) — plugged in, unplugged,
+plugged back, another volume in its place, and the watcher following what changes on
+it. macOS skips them for now.
 
 `crates/daemon/src/mount.rs`; `stat_fields_in` adds `mfr_mount` on a live mount point.

@@ -40,10 +40,12 @@ pub fn stat_fields(path: &Path) -> Result<Vec<Field>> {
     let meta =
         std::fs::symlink_metadata(path).with_context(|| format!("Failed to stat {path:?}"))?;
     let file_type = meta.file_type();
-    let kind = if file_type.is_symlink() {
-        "symlink"
-    } else if file_type.is_dir() {
+    // A folder a volume is mounted in is a directory, though std calls it a
+    // link on Windows (doc "Mount point detection").
+    let kind = if metafolder_core::fsentry::is_dir_entry(path, file_type) {
         "dir"
+    } else if file_type.is_symlink() {
+        "symlink"
     } else {
         "file"
     };
@@ -51,7 +53,7 @@ pub fn stat_fields(path: &Path) -> Result<Vec<Field>> {
         Field::new("mfr_type", Value::String(kind.to_string())),
         Field::new("mfr_size", Value::Int(meta.len() as i64)),
     ];
-    if file_type.is_symlink() {
+    if kind == "symlink" {
         // The link's "content" is where it points — recorded without following.
         if let Ok(target) = std::fs::read_link(path) {
             fields.push(Field::new(

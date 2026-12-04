@@ -27,6 +27,63 @@ pub fn is_real_dir(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_dir())
 }
 
+/// Whether the entry at `path`, of type `file_type` (read without following
+/// it), is a directory to walk into: a directory, or a folder a volume is
+/// mounted in — which std, on Windows, reports as a link, being a reparse
+/// point as a junction is (doc "Mount point detection"). A link to a
+/// directory is not: it is an entry of its own.
+pub fn is_dir_entry(path: &Path, file_type: std::fs::FileType) -> bool {
+    file_type.is_dir() || (file_type.is_symlink() && volume_folder(path))
+}
+
+/// Whether a volume is mounted in the folder `path` right now, as Windows
+/// mounts one (`mountvol`, Disk Management): a reparse point a junction
+/// resembles, told apart by the volume it names. Elsewhere `false`: a Unix
+/// mount point is an ordinary directory, found by the mount table (the
+/// daemon's `mount` module).
+pub fn volume_folder(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        volume_name(path).is_some()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// The name (`\\?\Volume{…}\`) of the volume mounted in the folder `path`,
+/// `None` when none is (a junction, an ordinary folder, nothing there).
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn volume_name(path: &Path) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeNameForVolumeMountPointW;
+    // The folder, as the API wants it: backslashes, one at the end.
+    let mut wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .map(|c| if c == u16::from(b'/') { u16::from(b'\\') } else { c })
+        .collect();
+    if wide.last() != Some(&u16::from(b'\\')) {
+        wide.push(u16::from(b'\\'));
+    }
+    wide.push(0);
+    // `\\?\Volume{GUID}\` is 49 characters; MAX_PATH as the documentation asks.
+    let mut name = [0u16; 260];
+    // SAFETY: a NUL-terminated string and a buffer of the length given, both
+    // alive for the call.
+    let ok = unsafe {
+        GetVolumeNameForVolumeMountPointW(wide.as_ptr(), name.as_mut_ptr(), name.len() as u32)
+    };
+    if ok == 0 {
+        return None;
+    }
+    let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    Some(String::from_utf16_lossy(&name[..len]))
+}
+
 /// The absolute, canonical path of the entry `path` names: its directory
 /// resolved, its own name kept. `canonicalize` would follow a symlink there and
 /// name its target — the wrong file to trash, record or look up, the link being
@@ -284,6 +341,29 @@ mod tests {
         assert_eq!(entry_path(&dir.join("sub/.")).unwrap(), dir.join("sub"));
         assert!(entry_path(&dir.join("missing")).is_err());
         assert!(entry_path(&dir.join("broken/x")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A directory is one to walk into; a file, and a link to a directory,
+    /// are not; an ordinary folder holds no volume (doc "Mount point
+    /// detection"). The positive side — a volume mounted in a folder, which
+    /// std reports as a link on Windows — is `mount_volumes.rs`'s.
+    #[test]
+    fn only_a_directory_or_a_volume_folder_is_walked_into() {
+        let dir = tmp();
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("file"), b"x").unwrap();
+        let ft = |name: &str| std::fs::symlink_metadata(dir.join(name)).unwrap().file_type();
+        assert!(is_dir_entry(&dir.join("sub"), ft("sub")));
+        assert!(!is_dir_entry(&dir.join("file"), ft("file")));
+        assert!(!volume_folder(&dir.join("sub")));
+        assert!(!volume_folder(&dir.join("file")));
+        assert!(!volume_folder(&dir.join("missing")));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("sub"), dir.join("link")).unwrap();
+            assert!(!is_dir_entry(&dir.join("link"), ft("link")));
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -64,8 +64,12 @@ Built: the tree source, =notify= registering the root recursively
 (=ReadDirectoryChangesW=), coverage regime, no budget; a rename's two halves
 paired, and a move delivered as a removal and a creation paired by stat,
 identity and birth time (doc "Event semantics"). Left:
-- a volume mounted in a folder beneath the root is not followed (no mount
-  table off Linux; doc "Mount point detection");
+- a volume mounted in a folder beneath the root: detected and walked into
+  (doc "Mount point detection"), the same tests on Linux and Windows
+  (=tests/mount_volumes.rs=, a virtual disk on the CI) — to be seen on the
+  CI, the watcher's following above all (=ReadDirectoryChangesW= is not
+  known to cross into another volume; nothing tells the tree source a volume
+  was plugged in);
 - =ReadDirectoryChangesW='s buffer overflowing on a burst (a large copy):
   =notify= 9 flags it =Rescan= and the daemon announces the gap (doc "Watch
   sources and regimes"), read in the code — not seen on Windows yet: on the

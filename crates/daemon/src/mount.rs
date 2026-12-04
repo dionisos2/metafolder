@@ -85,12 +85,12 @@ fn dev_differs_from_parent(abs: &Path) -> bool {
     }
 }
 
-/// Mount points are not detected on Windows: `Metadata` exposes no device id,
-/// and a removable volume is a drive letter rather than a directory inside a
-/// tree (doc "Mount point detection").
+/// On Windows, a folder a volume is mounted in (`mountvol`, Disk Management):
+/// no mount table to read, no device id to compare, but the system names the
+/// volume mounted there (doc "Mount point detection").
 #[cfg(not(unix))]
-fn dev_differs_from_parent(_abs: &Path) -> bool {
-    false
+fn dev_differs_from_parent(abs: &Path) -> bool {
+    metafolder_core::fsentry::volume_folder(abs)
 }
 
 /// State of a declared mount point, computed against the disk at request time.
@@ -574,9 +574,19 @@ fn identity(abs: &Path) -> Option<String> {
     Some(format!("device:{}", entry.source))
 }
 
+/// On Windows, the serial number of the volume mounted at `abs`: written in
+/// the filesystem when it is formatted, so the same drive plugged into
+/// another machine is still recognised (doc "mfr_mount").
+#[cfg(windows)]
+fn identity(abs: &Path) -> Option<String> {
+    // Followed: the root of the volume mounted there, not the folder holding it.
+    let id = metafolder_core::file_identity::of(abs, true)?;
+    Some(format!("serial:{:x}", id.volume))
+}
+
 /// No mount table without a `libc` dependency; the identity degrades to the
 /// bare `mounted` marker (doc "mfr_mount").
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn identity(_abs: &Path) -> Option<String> {
     None
 }

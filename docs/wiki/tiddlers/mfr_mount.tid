@@ -19,9 +19,9 @@ The first form that can be determined wins:
 |`uuid:<UUID>` |Linux: the `/dev/disk/by-uuid/` entry whose device number (`rdev`) is the mount's `major:minor` in `/proc/self/mountinfo` |
 |`label:<LABEL>` |Linux: the same through `/dev/disk/by-label/` |
 |`device:<SRC>` |Linux: the mount's source (`/dev/sdb1`, `user@host:/export`, `tmpfs`…) |
+|`serial:<HEX>` |Windows: the serial number of the volume mounted in the folder, written in the filesystem when it is formatted — the same drive is recognised on another machine |
 |`mounted` |anything else — no mount table, nothing identifiable |
 
 Matching by device number rather than by symlink target is immune to `/dev/mapper`
 indirections and chains of links. macOS gets `mounted` (reading its mount table would
-need a dependency the daemon does not have — a refinement, not a requirement). Windows
-never writes the field ([[Mount point detection]]).
+need a dependency the daemon does not have — a refinement, not a requirement).

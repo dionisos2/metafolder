@@ -710,8 +710,12 @@ fn walk(
                 if !rules.is_eligible(&rel)? {
                     continue;
                 }
-                // `file_type` is free here (from the dir entry, no stat).
-                let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+                // `file_type` is free here (from the dir entry, no stat); a
+                // folder a volume is mounted in is walked into, on Windows
+                // where std calls it a link (doc "Mount point detection").
+                let is_dir = entry
+                    .file_type()
+                    .is_ok_and(|t| metafolder_core::fsentry::is_dir_entry(&entry.path(), t));
                 paths.push(rel.clone());
                 if is_dir {
                     // An offline mount point is itself an ordinary directory
