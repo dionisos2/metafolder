@@ -22,6 +22,7 @@ suites=(
     test-doc-tools.sh       # the documentation wiki's scripts/dev/doc
     test-coverage.sh        # coverage.sh's steps: tests + instrumented GUI e2e, one report
     test-port-ci.sh         # port-ci.sh: starts a Windows or macOS CI run, waits for it, fetches its output
+    test-windows-install.sh # the Windows logon task and PATH around make install, against a stub PowerShell
 )
 
 if [ -t 1 ]; then

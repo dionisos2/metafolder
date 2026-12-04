@@ -65,6 +65,17 @@ jobs:
           cargo test -p metafolder-daemon --test watch_tree burst -- --ignored --nocapture 2>&1 \
             | grep -E '^burst of|test result' | tee -a ci-out/port-probe.txt
           exit "$probe"
+      # make install's logon task and PATH for real (doc "Installing on
+      # Windows"): registered, started, the daemon answering without a
+      # console, ended with the task, removed. Kept in ci-out for port-ci.sh.
+      - name: logon task
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p ci-out
+          cargo build --release -p metafolder-daemon 2>&1 | tail -n 3
+          scripts/dev/windows-install-live-test.sh 2>&1 | tee ci-out/logon-task.txt
+          exit "${PIPESTATUS[0]}"
       # What the build took, to keep an eye on the 14 GB.
       - name: disk used
         if: always()

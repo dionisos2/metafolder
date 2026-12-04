@@ -13,7 +13,8 @@
 #
 # The run's files land in target/<os>-ci/<run id>/ — tests.log (the totals
 # and the failed tests, from run-tests.sh), port-probe.txt (the port's
-# measures, from the port_probe example), disk.txt, failed-steps.log,
+# measures, from the port_probe example), logon-task.txt (Windows: make
+# install's logon task for real), disk.txt, failed-steps.log,
 # run.json — and target/<os>-ci/latest points at the last one fetched.
 #
 # Exit status: 0 the tests passed, 1 they failed (the files are fetched

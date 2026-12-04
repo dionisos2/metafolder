@@ -138,4 +138,65 @@ run install-headless; rc=$?
 assert "install-headless still requires node" [ "$rc" -ne 0 ]
 : >"$stub"
 
+# ── 4. on Windows (doc "Installing on Windows") ─────────────────────────────
+# Windows sets OS=Windows_NT in every environment, which make reads; under Git
+# Bash, cygpath gives the folders. The logon task and the PATH are
+# windows-install.sh's (scripts/dev/test-windows-install.sh): here, only that
+# the Makefile calls it around the copy, and where the copy goes.
+cat >"$bin/cygpath" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = -u ] || exit 2
+p=${2//\\//}; echo "/${p%%:*}" | tr 'A-Z' 'a-z' | tr -d '\n'; echo "${p#*:}"
+STUB
+chmod +x "$bin/cygpath"
+cat >"$fake/scripts/dev/windows-install.sh" <<STUB
+#!/usr/bin/env bash
+there=no; [ -e "\$2/mf.exe" ] && there=yes
+printf 'windows-install %s %s mf.exe=%s\n' "\$1" "\$2" "\$there" >>"$log"
+STUB
+chmod +x "$fake/scripts/dev/windows-install.sh"
+for b in metafolder-daemon mf metafolder-gui metafolder-daemon-background; do
+    touch "$fake/target/release/$b.exe"
+done
+rm -f "$fake/target/release/metafolder-daemon-background"
+
+run_windows() {
+    : >"$log"
+    (cd "$fake" && PATH="$bin:$PATH" MF_CHECK_STUB="$stub" OS=Windows_NT \
+        LOCALAPPDATA='C:\Users\u\AppData\Local' make --no-print-directory "$@" >"$tmp/out" 2>&1)
+}
+win_prefix="$tmp/winprefix"
+
+run_windows PREFIX="$win_prefix" install; rc=$?
+assert_eq "install succeeds on Windows" 0 "$rc"
+for b in metafolder-daemon mf metafolder-gui metafolder-daemon-background; do
+    assert "installs $b.exe" [ -e "$win_prefix/bin/$b.exe" ]
+done
+assert_contains "stops the daemon before replacing its programs" "$(cat "$log")" \
+    "windows-install stop $win_prefix/bin"
+assert_before "stops it before the copy" "windows-install stop" "windows-install register"
+assert_contains "registers the logon task once they are in place" "$(cat "$log")" \
+    "windows-install register $win_prefix/bin mf.exe=yes"
+
+run_windows PREFIX="$win_prefix" install-headless; rc=$?
+assert_eq "install-headless succeeds on Windows" 0 "$rc"
+assert_contains "and starts the daemon with the session too" "$(cat "$log")" "windows-install register"
+
+run_windows PREFIX="$win_prefix" uninstall; rc=$?
+assert_eq "uninstall succeeds on Windows" 0 "$rc"
+assert_contains "removes the task while the programs are still there" "$(cat "$log")" \
+    "windows-install unregister $win_prefix/bin mf.exe=yes"
+assert "removes the programs" [ ! -e "$win_prefix/bin/mf.exe" ]
+assert "the launcher too" [ ! -e "$win_prefix/bin/metafolder-daemon-background.exe" ]
+
+# Where a user's programs go on Windows, not ~/.local.
+run_windows help
+assert_contains "installs under LOCALAPPDATA by default" "$(cat "$tmp/out")" \
+    "PREFIX=/c/Users/u/AppData/Local/Programs/metafolder"
+
+# Off Windows nothing of this runs.
+run install
+assert_not "no logon task off Windows" grep -q windows-install "$log"
+assert "nor the launcher" [ ! -e "$tmp/prefix/bin/metafolder-daemon-background" ]
+
 assert_summary

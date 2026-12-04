@@ -1,0 +1,73 @@
+title: Installing on Windows
+tags: Platform
+kind: guide
+summary: make install under Git Bash puts the programs in %LOCALAPPDATA%\Programs\metafolder, on the user's PATH, and starts the daemon with the session by a logon task, without a console window.
+
+
+''Not yet run on a Windows desktop'': built and tested against stubs here, and
+for real on the Windows CI runner (below), whose session is not a user's.
+
+From a checkout, in Git Bash (Git for Windows), with `make`, Rust and Node
+installed:
+
+```
+make install            # or make install-headless: no GUI
+make uninstall
+```
+
+`scripts/dev/check-deps.sh` asks only for `cargo`, `node` and `npm` there: the
+GUI renders in WebView2 and decodes media itself ([[Decoding media in the web view]]),
+and Windows ships both WebView2 and an emoji font.
+
+!! Where things go
+
+|!What |!Where |
+|the programs |`%LOCALAPPDATA%\Programs\metafolder\bin` — where a program installed for one user goes; `PREFIX=` changes it |
+|the configuration |`%APPDATA%\metafolder`, installed by `metafolder-sync-config` as on Linux ([[Updating the configuration]]) |
+|the daemon's log |`%LOCALAPPDATA%\metafolder\daemon.log`, the previous session's in `daemon.log.old` |
+
+The `bin` folder is added to the user's `PATH` (the shipped scripts, under Git
+Bash, call `mf`), unless it is there already. `make uninstall` takes it out
+only if the install put it there — the install leaves `.metafolder-path-added`
+in the folder to say so — so an entry the user made is never removed. The
+`PATH` is rewritten as it was stored, a `%VARIABLE%` in it kept unexpanded.
+Terminals opened afterwards see it.
+
+!! The daemon starts with the session
+
+The install registers a ''logon task'' of the Task Scheduler, `metafolder-daemon`,
+and starts it at once. It runs at this user's logon only, as this user, without
+raised rights, with no time limit, on battery too. A logon task rather than a
+service (decided by the user, December 2026): a service runs before any login,
+under a system account, without the user's rights, files or Recycle Bin.
+
+The task does not run the daemon itself but `metafolder-daemon-background.exe`,
+installed beside it. The daemon is a console program, and run as is it would
+keep a console window open for the whole session; the launcher is a windowed
+program, which starts the daemon without a window (`CREATE_NO_WINDOW`), its
+output in the log, and waits for it. The daemon is put in a job object that
+dies with the launcher, so that ending the task — `Stop-ScheduledTask`, the
+Task Scheduler's window, `make install` replacing the programs — ends the
+daemon too. A failure before the daemon starts goes to the log, and the
+launcher's exit status is the task's last result.
+
+Windows refuses to replace or delete a program that is running: `make install`
+stops the task and waits for the daemon to end before copying, then starts it
+again; `make uninstall` removes the task first. A daemon started by hand from a
+terminal is not stopped: the copy fails, saying the file is busy.
+
+!! What does it
+
+`scripts/dev/windows-install.sh` (`stop`, `register`, `unregister`), called by
+the `Makefile` around the copy, through Windows PowerShell; the launcher is
+`crates/daemon/src/bin/metafolder-daemon-background.rs` over
+`metafolder_daemon::background`.
+
+|!Test |!What it holds |
+|`crates/daemon/tests/background_launcher.rs` |where the log goes, the two sessions kept, the daemon's output and status carried |
+|`scripts/dev/test-windows-install.sh` |the PowerShell steps in order, the `PATH` marker, against a stub `powershell.exe` |
+|`scripts/dev/test-makefile.sh` |the copy on Windows (`OS=Windows_NT`): `.exe`, the folder, the task stopped before and registered after |
+|`scripts/dev/windows-install-live-test.sh` |on Windows, for real: the task at logon, the daemon answering and logging, ended with the task, the `PATH` entry, all removed. Run by the Windows CI (`logon-task.txt`, [[Platform]]) |
+
+The release archive ([[Building a release]]) is Linux's: its `install.sh` does
+none of this.

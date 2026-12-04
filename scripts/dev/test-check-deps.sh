@@ -84,6 +84,26 @@ else
     echo "ok   — --headless still requires node"; pass=$((pass+1))
 fi
 
+# 6c. On Windows (Git Bash) the GUI renders in WebView2, which Windows ships,
+#     and decodes media itself: no GTK toolkit, no bubblewrap, no GStreamer
+#     (doc "Installing on Windows"); the C toolchain is the one rustup set up.
+#     MF_CHECK_OS stands for `uname -s`.
+printf 'webkit2gtk=0\ngtk3=0\nlibrsvg=0\nbwrap=0\nffmpeg=0\ncc=0\npkg-config=0\ngst-sink=0\n' >"$tmp/windows"
+out=$(MF_CHECK_OS=MINGW64_NT-10.0-26100 MF_CHECK_STUB="$tmp/windows" "$script" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && ! grep -qE "webkit2gtk|bwrap|ffmpeg|pacman" <<<"$out"; then
+    echo "ok   — on Windows the Linux libraries and tools are not asked for"; pass=$((pass+1))
+else
+    echo "FAIL — on Windows the Linux libraries and tools are not asked for (rc=$rc)"
+    sed 's/^/    | /' <<<"$out"; fail=$((fail+1))
+fi
+out=$(MF_CHECK_OS=MINGW64_NT-10.0-26100 MF_CHECK_STUB="$tmp/no-cargo" "$script" 2>&1); rc=$?
+if [ "$rc" -eq 1 ] && grep -q "cargo" <<<"$out" && ! grep -q pacman <<<"$out"; then
+    echo "ok   — on Windows cargo is still required, named without pacman"; pass=$((pass+1))
+else
+    echo "FAIL — on Windows cargo is still required, named without pacman (rc=$rc)"
+    sed 's/^/    | /' <<<"$out"; fail=$((fail+1))
+fi
+
 # 7. --help works and exits 0 (its own invocation — an explicit flag, no stub).
 out=$("$script" --help 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && grep -qiE "usage|check-deps" <<<"$out"; then

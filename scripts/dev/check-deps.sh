@@ -18,9 +18,14 @@
 # Package names in the install hints are for Arch Linux; map them to your
 # distribution.
 #
+# On Windows (Git Bash) only cargo, node and npm are asked for: the GUI renders
+# in WebView2 and decodes media itself, and Windows ships both it and an emoji
+# font (doc "Installing on Windows"). The Arch package hints do not apply there.
+#
 # Testing seam: if MF_CHECK_STUB points at a file, any "name=0" line there forces
 # that dependency ABSENT and every unlisted dependency is treated as present.
-# Used by scripts/dev/test-check-deps.sh; unset in normal use.
+# MF_CHECK_OS stands for `uname -s`. Used by scripts/dev/test-check-deps.sh;
+# unset in normal use.
 
 set -uo pipefail
 
@@ -31,7 +36,7 @@ for arg in "${@:-}"; do
         --quiet|-q) quiet=true ;;
         --headless) headless=true ;;
         -h|--help)
-            sed -n '2,24p' "$0" | sed 's/^# \?//'
+            sed -n '2,28p' "$0" | sed 's/^# \?//'
             exit 0 ;;
         "") ;;
         *) echo "check-deps: unknown option: $arg (try --help)" >&2; exit 2 ;;
@@ -70,6 +75,13 @@ deps=(
     "gst-va|optional|gst|vah265dec|gst-plugin-va|hardware video decode (else 4K HEVC/H.264 stutters)"
 )
 
+case ${MF_CHECK_OS:-$(uname -s)} in
+    MINGW*|MSYS*|CYGWIN*) windows=true ;;
+    *) windows=false ;;
+esac
+# What Windows needs, of the table above.
+windows_needs=" cargo node npm "
+
 # present <probe> <arg> <name> — true if the dependency is available.
 present() {
     local probe=$1 arg=$2 name=$3
@@ -100,6 +112,10 @@ section() {
     for row in "${deps[@]}"; do
         IFS='|' read -r name category probe arg pkg purpose <<<"$row"
         [ "$category" = "$want" ] || continue
+        if $windows; then
+            case $windows_needs in *" $name "*) ;; *) continue ;; esac
+            pkg=$name
+        fi
         if present "$probe" "$arg" "$name"; then
             $quiet || {
                 $shown || { printf '%s%s%s\n' "$bold" "$title" "$off"; shown=true; }
@@ -142,8 +158,12 @@ optional_pkgs=$(uniq_words "${miss_optional[@]}")
 
 if [ -n "$required_pkgs" ]; then
     status=1
-    printf '%s%sMissing required dependencies.%s Install with:\n' "$bold" "$red" "$off"
-    printf '  %spacman -S --needed %s%s\n' "$bold" "$required_pkgs" "$off"
+    if $windows; then
+        printf '%s%sMissing required dependencies:%s %s\n' "$bold" "$red" "$off" "$required_pkgs"
+    else
+        printf '%s%sMissing required dependencies.%s Install with:\n' "$bold" "$red" "$off"
+        printf '  %spacman -S --needed %s%s\n' "$bold" "$required_pkgs" "$off"
+    fi
 fi
 if [ -n "$optional_pkgs" ]; then
     printf '%sOptional (GUI media) not found%s — install for full functionality:\n' "$yellow" "$off"

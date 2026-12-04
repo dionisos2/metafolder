@@ -14,8 +14,24 @@
 #   make uninstall
 #
 # Override the install prefix:  make install PREFIX=/usr/local
+#
+# On Windows (Git Bash, doc "Installing on Windows") the programs go under
+# %LOCALAPPDATA%\Programs\metafolder, the daemon starts with the session by a
+# logon task, and the folder goes on the user's PATH: scripts/dev/windows-install.sh.
 
+# Windows sets OS=Windows_NT in every environment.
+ifeq ($(OS),Windows_NT)
+WINDOWS := yes
+EXE     := .exe
+# Expanded once (`?=` would run cygpath at every use).
+ifeq ($(origin PREFIX),undefined)
+PREFIX  := $(shell cygpath -u '$(LOCALAPPDATA)')/Programs/metafolder
+endif
+else
+WINDOWS :=
+EXE     :=
 PREFIX  ?= $(HOME)/.local
+endif
 BINDIR  ?= $(PREFIX)/bin
 
 CARGO   ?= cargo
@@ -26,6 +42,22 @@ TARGET  := target/release
 # Binaries copied by `install` (name in target/release).
 BINS_HEADLESS := metafolder-daemon mf
 BINS_GUI      := metafolder-gui
+
+# On Windows, also the launcher the logon task starts (no console window), and
+# the task stopped while the programs are replaced: Windows refuses to replace
+# a running program's file.
+ifeq ($(WINDOWS),yes)
+BINS_HEADLESS += metafolder-daemon-background
+BEFORE_COPY   := scripts/dev/windows-install.sh stop '$(BINDIR)'
+AFTER_COPY    := scripts/dev/windows-install.sh register '$(BINDIR)'
+BEFORE_REMOVE := scripts/dev/windows-install.sh unregister '$(BINDIR)'
+INSTALLED     := Installed: the daemon runs with your session.
+else
+BEFORE_COPY   := :
+AFTER_COPY    := :
+BEFORE_REMOVE := :
+INSTALLED     := Installed. Ensure $(BINDIR) is on your PATH.
+endif
 
 # metafolder-watchd, the privileged fanotify broker (doc "The fanotify broker"),
 # is a system service, installed apart by `install-watchd`: root-owned, where
@@ -166,19 +198,23 @@ $(BINDIR):
 
 .PHONY: install-headless
 install-headless: check-deps-headless build-headless install-config | $(BINDIR)
+	@$(BEFORE_COPY)
 	@for b in $(BINS_HEADLESS); do \
-	    echo "install $(BINDIR)/$$b"; \
-	    install -m 0755 $(TARGET)/$$b $(BINDIR)/$$b; \
+	    echo "install $(BINDIR)/$$b$(EXE)"; \
+	    install -m 0755 $(TARGET)/$$b$(EXE) $(BINDIR)/$$b$(EXE); \
 	done
-	@echo 'Installed. Ensure $(BINDIR) is on your PATH.'
+	@$(AFTER_COPY)
+	@echo '$(INSTALLED)'
 
 .PHONY: install
 install: check-deps build install-config | $(BINDIR)
+	@$(BEFORE_COPY)
 	@for b in $(BINS_HEADLESS) $(BINS_GUI); do \
-	    echo "install $(BINDIR)/$$b"; \
-	    install -m 0755 $(TARGET)/$$b $(BINDIR)/$$b; \
+	    echo "install $(BINDIR)/$$b$(EXE)"; \
+	    install -m 0755 $(TARGET)/$$b$(EXE) $(BINDIR)/$$b$(EXE); \
 	done
-	@echo 'Installed. Ensure $(BINDIR) is on your PATH.'
+	@$(AFTER_COPY)
+	@echo '$(INSTALLED)'
 
 # The broker, in one command: built, installed root-owned, its system user
 # created, its unit installed, enabled and (re)started — rerunning it is how
@@ -210,8 +246,9 @@ uninstall-watchd:
 
 .PHONY: uninstall
 uninstall:
+	@$(BEFORE_REMOVE)
 	@for b in $(BINS_HEADLESS) $(BINS_GUI); do \
-	    if [ -e $(BINDIR)/$$b ]; then echo "rm $(BINDIR)/$$b"; rm -f $(BINDIR)/$$b; fi; \
+	    if [ -e $(BINDIR)/$$b$(EXE) ]; then echo "rm $(BINDIR)/$$b$(EXE)"; rm -f $(BINDIR)/$$b$(EXE); fi; \
 	done
 
 # A release archive, installed without a checkout (doc "Building a release").

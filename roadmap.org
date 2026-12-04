@@ -83,12 +83,12 @@ Nothing has run on Windows but the test binaries:
 
 Next, in this order (agreed with the user, 5 December 2026):
 
-1. *Installing on Windows.* =make install= works on Windows too (decided,
-   user), putting the binaries where Windows programs usually go. The daemon
-   starts with the user's session through a *logon task* of the Task
-   Scheduler (decided, user: not a service, which would run before any login
-   under a system account, without the user's rights, files or Recycle Bin).
-   An installer is not asked for yet.
+1. *Installing on Windows*: built (doc "Installing on Windows") — =make
+   install= under Git Bash, the logon task on a windowless launcher, the
+   =PATH= entry; tested against stubs here and for real by the CI's
+   =windows-install-live-test.sh= (=logon-task.txt=): to be seen there,
+   then on a real desktop session. The release archive's =install.sh= is
+   still Linux's.
 2. *=gui-e2e.sh= behind a small platform interface* (asked by the user): the
    scenarios stay the same on every platform; only the driver is rewritten.
    It is mostly there already — the scenarios call a dozen helpers (=keys=,

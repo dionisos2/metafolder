@@ -42,7 +42,9 @@ Use it after pulling, and after touching the frontend or a shipped default.
 `scripts/dev/test-makefile.sh` holds its order and its paths.
 
 `make install` is the same chain in release, with the binaries copied into
-`~/.local/bin` (`PREFIX=` to change). `make install-headless` leaves out the GUI and
+`~/.local/bin` (`PREFIX=` to change); on Windows under Git Bash, into
+`%LOCALAPPDATA%\Programs\metafolder\bin`, the daemon then started with the session
+([[Installing on Windows]]). `make install-headless` leaves out the GUI and
 its toolkit; it still needs `node`, because the configuration ships the rendered
 documentation. An archive to install on a machine without a checkout is
 `make release` ([[Building a release]]).

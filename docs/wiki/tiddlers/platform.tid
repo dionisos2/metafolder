@@ -13,6 +13,7 @@ The ''programs'' are another matter. A port to Windows, then macOS, is under way
 
 |!Piece |!Linux |!macOS |!Windows |
 |daemon, `mf` |built and tested |compiles, tests included (the `macos` check of [[Static checks]]); never run |compiles, tests included (the `windows` check of [[Static checks]]); tested by the CI (below) |
+|installing |`make install`, the daemon started by hand |as on Linux, untried |`make install` under Git Bash, the daemon started with the session by a logon task ([[Installing on Windows]]) |
 |watcher |the inotify source, or the fanotify broker ([[Watch sources and regimes]]) |the tree source: FSEvents, one recursive registration, no budget |the tree source: ReadDirectoryChangesW, one recursive registration, no budget |
 |`metafolder-watchd` |yes |no (fanotify is Linux-only) |no: the crate compiles empty, the binary says so and exits |
 |GUI |yes |compiles, tests included; never run |compiles, tests included; starts without `bwrap`, the web view decoding ([[Decoding media in the web view]]); never run |
