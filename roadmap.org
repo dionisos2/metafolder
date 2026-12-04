@@ -46,13 +46,9 @@ usable program: what follows is what they do not cover.
 - case-insensitive filesystems (doc "Case sensitivity");
 - long paths: =std= prefixes them; the store refuses a root deeper than
   about 226 characters, the desktop trash fails on a long path (doc
-  "Platform", "Long paths") — both read in the libraries' code, to be
-  seen on Windows;
-
-*** The store and the repository
-- LMDB on Windows: =data.mdb= grows as it fills, seen on the CI (0.2 MiB
-  new, 7.5 MiB for 10000 files; doc "Platform"). Not seen: what growing the
-  map does there — a tree large enough to outgrow the first map;
+  "Platform", "Long paths") — read in the libraries' code, tested at the
+  limit itself (=tests/long_paths.rs=, =desktop_trash.rs=): to be seen
+  on the CI;
 
 *** Files and identity
 - a reconcile that creates the records costs 1.1 ms a file on the Windows CI

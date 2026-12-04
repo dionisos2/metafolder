@@ -22,7 +22,7 @@ What the daemon does without Linux, where it compiles:
 * ''no broker'': the notify source only, and `GET /watch` says why (`backend_reason`); `[settings] watchd-socket` is not read;
 * ''no mount table'': `/proc/self/mountinfo` is Linux's, so mount points are told by the device id ([[Mount point detection]]) and a drive plugged in under a root is seen at the next placement, not as it comes ([[Offline subtrees]]);
 * ''no copy in memory'' off Unix: holding a repository in memory needs a tmpfs, and is refused ([[Holding a repository in memory]]);
-* ''the free space'' is read by `GetDiskFreeSpaceExW` on Windows (what this user may use, quotas included), as by `statvfs` on Unix; the LMDB built here grows `data.mdb` as it fills on Windows too (no `MDB_FIXEDSIZE`), so a map as large as the free space reserves address space, not disk ([[Writes and atomicity]]) — seen on the Windows CI (4 December 2026): `data.mdb` takes 0.2 MiB new and 7.5 MiB holding 10000 files, its length and its space on disk alike (6.2 MiB on Linux);
+* ''the free space'' is read by `GetDiskFreeSpaceExW` on Windows (what this user may use, quotas included), as by `statvfs` on Unix; the LMDB built here grows `data.mdb` as it fills on Windows too (no `MDB_FIXEDSIZE`), so a map as large as the free space reserves address space, not disk ([[Writes and atomicity]]) — seen on the Windows CI (4 December 2026): `data.mdb` takes 0.2 MiB new and 7.5 MiB holding 10000 files, its length and its space on disk alike (6.2 MiB on Linux); and a store begun on a 1 MiB map grows it there, over many writes and in one write four times its size (`store_contract.rs`, `a_kv_store_grows_past_its_initial_map`, `a_kv_revision_larger_than_the_map_commits`);
 * the calibration does not drop the store from the page cache off Linux, and so reads warm.
 
 ''A file's identity'' — what tells two names of one file from two files — is the
@@ -52,11 +52,17 @@ names the same file — under `MAX_PATH` (260), no reserved device name (`CON`,
 that long in the verbatim form before reaching the system (Rust 1.58 on). The daemon,
 `mf` and the GUI open files through `std` — the Windows identity of `core::file_identity` too — so a
 file deep in a repository needs nothing of ours. What opens a path without `std` was
-read for it (December 2026, not yet run on Windows):
+read for it (December 2026), and tested on the Windows CI:
 
 * ''the watcher'' (`notify`) opens only the root, by `CreateFileW` on the path it is given — verbatim when long, which works; the paths of its events are read through `std`;
 * ''the store'' (LMDB) cannot: heed writes the path the ordinary way and LMDB opens `data.mdb` and `lock.mdb` in it without the prefix, so a root deeper than about 226 characters cannot hold its store (with `.metafolder\internal\kv\lock.mdb` it would pass 259). heed also takes the path as text and panics otherwise. The daemon refuses such a store when it opens one, saying why (`kvstore::open_env`) — an external `.metafolder` higher up is the way out ([[Moving a repository]]);
 * ''the desktop trash'' (the `trash` crate) strips the prefix and hands the path to the Shell (`SHCreateItemFromParsingName`, `IFileOperation`), which does not take long paths: a file that deep fails to go to the Recycle Bin, with an error ([[The desktop trash]]). A repository's trash moves through `std`, at any depth.
+
+`tests/long_paths.rs` holds a file 300 characters beneath the root to it on every
+platform — tracked, watched, renamed, through a repository's trash and back — and,
+on Windows, opens a store whose `lock.mdb` is 259 units long and refuses one of 260;
+`crates/gui/tests/desktop_trash.rs` checks that the Recycle Bin refuses a file that
+deep and leaves it in place.
 
 Making the process long-path aware — the registry's `LongPathsEnabled` with a
 `longPathAware` manifest — would lift the store's limit only on a machine so set up;
