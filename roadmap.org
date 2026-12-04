@@ -91,8 +91,9 @@ to =origin2= stays the user's call each time.
 
 ** 3. macOS
 The same questions, plus the Unicode normalisation of names (HFS+ stores NFD,
-APFS compares normalisation-insensitively; doc "Platform open questions"); a
-=macos-latest= runner.
+APFS compares normalisation-insensitively; doc "Platform open questions").
+=.github/workflows/macos.yml= runs the tests on a =macos-latest= runner, by
+hand as the Windows one (=scripts/dev/port-ci.sh --os macos=): never run yet.
 
 * Storage: what is left after the dense id work
 The invariant "a record keeps its dense id between two reindexes" is built (doc

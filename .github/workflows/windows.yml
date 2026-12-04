@@ -39,7 +39,7 @@ jobs:
       - run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
       # Through run-tests.sh (Git Bash), for its totals and the names of the
-      # tests that failed; the output is kept for scripts/dev/windows-ci.sh.
+      # tests that failed; the output is kept for scripts/dev/port-ci.sh.
       # The timing pass included: it holds the tests of the real watcher, and
       # the runner has nothing else to do (doc "Tests that fail under load").
       - name: cargo test

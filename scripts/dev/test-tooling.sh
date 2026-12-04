@@ -21,7 +21,7 @@ suites=(
     test-shipped-skip.sh    # the shipped-script suites: not built skips, a dead daemon fails
     test-doc-tools.sh       # the documentation wiki's scripts/dev/doc
     test-coverage.sh        # coverage.sh's steps: tests + instrumented GUI e2e, one report
-    test-windows-ci.sh      # windows-ci.sh: starts the CI run, waits for it, fetches its output
+    test-port-ci.sh         # port-ci.sh (windows-ci.sh): starts a CI run, waits for it, fetches its output
 )
 
 if [ -t 1 ]; then
