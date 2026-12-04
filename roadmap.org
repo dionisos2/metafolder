@@ -74,8 +74,6 @@ Nothing has run on Windows but the test binaries:
 - the GUI under WebView2 — its frame sandbox and =blob:= worker (section 1),
   a video's poster, the desktop trash (the =trash= crate's Recycle Bin), the
   file actions (=open=, reveal);
-- the workspace shell is refused off Unix (doc "shell panel"): a PowerShell or
-  =cmd= one, or keep it refused;
 - the shipped scripts are bash (doc "Running shipped scripts"): Git Bash, WSL,
   or ports;
 - installing: how the daemon starts with the session (a Windows service, a
