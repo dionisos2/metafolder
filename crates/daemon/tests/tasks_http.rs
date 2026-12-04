@@ -509,6 +509,7 @@ async fn a_warming_repository_refuses_data_and_reports_its_state() {
 }
 
 /// Loads `root` with `in_memory` and waits for its `load` task to end.
+#[cfg(all(unix, not(target_os = "macos")))] // holding a repository in memory needs a tmpfs
 async fn load_in_memory(app: &Router, root: &std::path::Path, repo: &str) -> Value {
     let (st, body) =
         post(app, "/repos/load", serde_json::json!({ "root": root, "in_memory": true })).await;
@@ -524,7 +525,7 @@ async fn load_in_memory(app: &Router, root: &std::path::Path, repo: &str) -> Val
     panic!("the load did not end");
 }
 
-#[cfg(unix)] // holding a repository in memory needs a tmpfs
+#[cfg(all(unix, not(target_os = "macos")))] // holding a repository in memory needs a tmpfs
 #[tokio::test]
 async fn a_repository_loaded_in_memory_says_what_it_holds() {
     // doc "Holding a repository in memory": the store is copied into RAM at
@@ -581,10 +582,11 @@ async fn a_repository_loaded_in_memory_says_what_it_holds() {
     assert_eq!(found["total"], 1, "{found}");
 }
 
-/// Off Unix there is no tmpfs to hold a copy in: a load in memory, and the
-/// switch, are refused at once with `400` and the reason `GET /health` gives
-/// (doc "Holding a repository in memory"), and nothing is left loaded.
-#[cfg(not(unix))]
+/// Off Unix and on macOS there is no tmpfs to hold a copy in: a load in
+/// memory, and the switch, are refused at once with `400` and the reason
+/// `GET /health` gives (doc "Holding a repository in memory"), and nothing is
+/// left loaded.
+#[cfg(not(all(unix, not(target_os = "macos"))))]
 #[tokio::test]
 async fn holding_in_memory_is_refused_where_there_is_no_tmpfs() {
     let state = Arc::new(AppState::new(common::settings()));
@@ -611,6 +613,7 @@ async fn holding_in_memory_is_refused_where_there_is_no_tmpfs() {
     assert_eq!(repos, serde_json::json!([]), "nothing is left loaded");
 }
 
+#[cfg(all(unix, not(target_os = "macos")))] // holding a repository in memory needs a tmpfs
 #[tokio::test]
 async fn loading_in_memory_a_repository_already_loaded_otherwise_is_refused() {
     // Nothing would be read in: the load of an already loaded repository does
@@ -675,7 +678,7 @@ async fn set_memory(app: &Router, repo: &str, on: bool) -> (StatusCode, Value) {
     post(app, &format!("/repos/{repo}/memory"), serde_json::json!({ "in_memory": on })).await
 }
 
-#[cfg(unix)] // holding a repository in memory needs a tmpfs
+#[cfg(all(unix, not(target_os = "macos")))] // holding a repository in memory needs a tmpfs
 #[tokio::test]
 async fn a_loaded_repository_is_held_in_memory_and_let_go_without_unloading() {
     // doc "Holding a repository in memory": the switch reads the store in (or

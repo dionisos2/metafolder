@@ -110,7 +110,7 @@ async fn compact() {
     assert_eq!(body, json!(both), "answers and writes after a compact");
 
     // Holding a repository in memory needs a tmpfs.
-    if cfg!(unix) {
+    if cfg!(all(unix, not(target_os = "macos"))) {
         let held = json!({"in_memory": true});
         let (status, body) =
             request(&app, "POST", &format!("/repos/{repo}/memory"), Some(held)).await;

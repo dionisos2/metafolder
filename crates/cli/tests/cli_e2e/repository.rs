@@ -255,7 +255,7 @@ fn test_load_no_wait_prints_uuid_immediately() {
     assert_eq!(out.stdout.trim(), repo);
 }
 
-#[cfg(unix)] // holding a repository in memory needs a tmpfs
+#[cfg(all(unix, not(target_os = "macos")))] // holding a repository in memory needs a tmpfs
 #[test]
 fn test_load_in_memory_holds_the_store_in_memory() {
     // doc "Holding a repository in memory": the listing says what is held.
@@ -275,7 +275,7 @@ fn test_load_in_memory_holds_the_store_in_memory() {
 /// `mf repo toggle-memory`, as the GUI's `repos:toggle-memory` (doc
 /// "Holding a repository in memory"): holds a loaded repository in memory,
 /// then lets go of it, without unloading it.
-#[cfg(unix)] // holding a repository in memory needs a tmpfs
+#[cfg(all(unix, not(target_os = "macos")))] // holding a repository in memory needs a tmpfs
 #[test]
 fn test_toggle_memory_holds_then_lets_go() {
     let (repo, _root) = init_repo("toggle_mem");

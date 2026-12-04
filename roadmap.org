@@ -50,15 +50,14 @@ usable program: what follows is what they do not cover.
   seen on Windows;
 
 *** The store and the repository
-- LMDB on Windows: the built library grows =data.mdb= as it fills (no
-  =MDB_FIXEDSIZE=), read in its code; measure on Windows what a new
-  repository costs on disk, and what growing the map does — the CI's
-  =port-probe.txt= says it (here: 0.2 MiB new, 6.2 MiB for 10000 files);
+- LMDB on Windows: =data.mdb= grows as it fills, seen on the CI (0.2 MiB
+  new, 7.5 MiB for 10000 files; doc "Platform"). Not seen: what growing the
+  map does there — a tree large enough to outgrow the first map;
 
 *** Files and identity
-- reading the identity opens each entry on Windows: measure a reconcile of a
-  large tree there against one without it — =port-probe.txt= again (here:
-  12.4 µs a file for the stat fields against 11.4 for a bare =stat=);
+- a reconcile that creates the records costs 1.1 ms a file on the Windows CI
+  against 0.2 on Linux (=port-probe.txt=); the identity's open is 30 µs of
+  it (doc "Platform"): the rest is to be profiled there, if it matters;
 
 *** The watcher
 Built: the tree source, =notify= registering the root recursively
@@ -69,9 +68,10 @@ identity and birth time (doc "Event semantics"). Left:
   table off Linux; doc "Mount point detection");
 - =ReadDirectoryChangesW='s buffer overflowing on a burst (a large copy):
   =notify= 9 flags it =Rescan= and the daemon announces the gap (doc "Watch
-  sources and regimes"), read in the code — to be seen on Windows: the timing
-  test =test_a_burst_the_tree_source_cannot_keep_up_with_is_never_lost_silently=
-  (20000 files) says in =port-probe.txt= which happened.
+  sources and regimes"), read in the code — not seen on Windows yet: on the
+  CI the source kept up with the burst test's 20000 files
+  (=test_a_burst_the_tree_source_cannot_keep_up_with_is_never_lost_silently=,
+  which =port-probe.txt= reports); a larger or faster burst, or a real copy.
 
 *** The GUI and the daemon run for real
 Nothing has run on Windows but the test binaries:

@@ -22,13 +22,16 @@ What the daemon does without Linux, where it compiles:
 * ''no broker'': the notify source only, and `GET /watch` says why (`backend_reason`); `[settings] watchd-socket` is not read;
 * ''no mount table'': `/proc/self/mountinfo` is Linux's, so mount points are told by the device id ([[Mount point detection]]) and a drive plugged in under a root is seen at the next placement, not as it comes ([[Offline subtrees]]);
 * ''no copy in memory'' off Unix: holding a repository in memory needs a tmpfs, and is refused ([[Holding a repository in memory]]);
-* ''the free space'' is read by `GetDiskFreeSpaceExW` on Windows (what this user may use, quotas included), as by `statvfs` on Unix; the LMDB built here grows `data.mdb` as it fills on Windows too (no `MDB_FIXEDSIZE`), so a map as large as the free space reserves address space, not disk ([[Writes and atomicity]]);
+* ''the free space'' is read by `GetDiskFreeSpaceExW` on Windows (what this user may use, quotas included), as by `statvfs` on Unix; the LMDB built here grows `data.mdb` as it fills on Windows too (no `MDB_FIXEDSIZE`), so a map as large as the free space reserves address space, not disk ([[Writes and atomicity]]) — seen on the Windows CI (4 December 2026): `data.mdb` takes 0.2 MiB new and 7.5 MiB holding 10000 files, its length and its space on disk alike (6.2 MiB on Linux);
 * the calibration does not drop the store from the page cache off Linux, and so reads warm.
 
 ''A file's identity'' — what tells two names of one file from two files — is the
 device and inode on Unix, the volume's serial and the 128-bit file id on Windows, where
 `std` gives neither and the entry is opened for its attributes
-(`core::file_identity`). It is what `mfr_inode` records, what the case probe
+(`core::file_identity`). That open is what Windows pays for it: on the CI's runner
+(4 December 2026) the stat fields cost 57 µs a file against 26 for a bare `stat` —
+30 µs more, a third of a second for 10000 files, little beside the 1.1 ms a file a
+reconcile that creates the records takes there (0.2 ms on Linux). It is what `mfr_inode` records, what the case probe
 ([[Case sensitivity]]), sync's free-name check and the root's check
 ([[When the root moves]]) compare.
 

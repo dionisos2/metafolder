@@ -229,6 +229,7 @@ async fn test_two_known_repositories_with_one_name_are_refused() {
     assert!(named(&a) && named(&b), "{error}");
 }
 
+#[cfg(all(unix, not(target_os = "macos")))] // holding a repository in memory needs a tmpfs
 #[tokio::test]
 async fn test_a_known_entry_in_memory_loads_in_memory() {
     let dir = TempDir::new("known_memory");

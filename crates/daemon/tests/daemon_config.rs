@@ -110,7 +110,7 @@ in-memory = false
     );
 }
 
-#[cfg(unix)] // holding a repository in memory needs a tmpfs
+#[cfg(all(unix, not(target_os = "macos")))] // holding a repository in memory needs a tmpfs
 #[test]
 fn test_apply_holds_in_memory_what_the_entry_asks() {
     let root = temp_dir("cfg_apply_in_memory");
