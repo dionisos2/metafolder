@@ -52,11 +52,13 @@ usable program: what follows is what they do not cover.
 *** The store and the repository
 - LMDB on Windows: the built library grows =data.mdb= as it fills (no
   =MDB_FIXEDSIZE=), read in its code; measure on Windows what a new
-  repository costs on disk, and what growing the map does;
+  repository costs on disk, and what growing the map does — the CI's
+  =port-probe.txt= says it (here: 0.2 MiB new, 6.2 MiB for 10000 files);
 
 *** Files and identity
 - reading the identity opens each entry on Windows: measure a reconcile of a
-  large tree there against one without it;
+  large tree there against one without it — =port-probe.txt= again (here:
+  12.4 µs a file for the stat fields against 11.4 for a bare =stat=);
 
 *** The watcher
 Built: the tree source, =notify= registering the root recursively
@@ -67,7 +69,9 @@ identity and birth time (doc "Event semantics"). Left:
   table off Linux; doc "Mount point detection");
 - =ReadDirectoryChangesW='s buffer overflowing on a burst (a large copy):
   =notify= 9 flags it =Rescan= and the daemon announces the gap (doc "Watch
-  sources and regimes"), read in the code — to be seen on Windows.
+  sources and regimes"), read in the code — to be seen on Windows: the timing
+  test =test_a_burst_the_tree_source_cannot_keep_up_with_is_never_lost_silently=
+  (20000 files) says in =port-probe.txt= which happened.
 
 *** The GUI and the daemon run for real
 Nothing has run on Windows but the test binaries:

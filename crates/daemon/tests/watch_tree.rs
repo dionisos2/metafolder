@@ -125,3 +125,75 @@ fn test_an_excluded_subtree_is_not_recorded_under_the_tree_source() {
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(resolve(&repo, "/dir/hidden"), None, "nothing under the excluded subtree");
 }
+
+/// Whether a diagnostic since `since` announced, for `repo`, a gap in the
+/// watcher's stream (it names the way back, `mf reconcile`).
+fn gap_announced(repo: &RepoState, since: u64) -> bool {
+    let repo = repo.uuid().as_simple().to_string();
+    metafolder_daemon::diagnostics::read(since, 10_000).entries.iter().any(|e| {
+        e.scope == "watcher"
+            && e.repo.as_deref() == Some(&repo)
+            && e.message.contains("mf reconcile")
+    })
+}
+
+/// The paths of `paths` the store holds no record at.
+fn untracked(repo: &RepoState, paths: &[String]) -> usize {
+    paths.iter().filter(|p| resolve(repo, p).is_none()).count()
+}
+
+/// A burst the source may not keep up with — `ReadDirectoryChangesW`'s buffer
+/// overflowing on a large copy, inotify's queue here — never loses changes
+/// silently: either every file is recorded, or the gap is announced, and a
+/// reconcile then closes it (doc "Watch sources and regimes"). Run by the
+/// Windows CI, where the buffer is what the roadmap asks to see.
+#[test]
+#[ignore = "timing: may fail on a loaded machine, see the note Tests that fail under load"]
+fn test_a_burst_the_tree_source_cannot_keep_up_with_is_never_lost_silently() {
+    const DIRS: usize = 20;
+    const FILES: usize = 1000;
+    let (repo, root) = setup("burst");
+    // What was there before (the repository's own files): tracked already.
+    metafolder_daemon::reconcile::reconcile(&repo).unwrap();
+    let since = metafolder_daemon::diagnostics::read(0, 0).next_since;
+    let executor = executor::spawn(&repo, Duration::from_millis(25));
+    let _handle = watcher::start_tree(&repo, executor.pinger()).unwrap();
+
+    // As fast as the disk takes it: a large copy.
+    let mut paths = Vec::with_capacity(DIRS * FILES);
+    for d in 0..DIRS {
+        std::fs::create_dir_all(root.join(format!("d{d}"))).unwrap();
+        for f in 0..FILES {
+            std::fs::write(root.join(format!("d{d}/f{f}")), b"x").unwrap();
+            paths.push(format!("/d{d}/f{f}"));
+        }
+    }
+
+    // Settled: everything recorded, or the gap announced and the executor
+    // quiet (nothing recorded for a second).
+    let deadline = Instant::now() + Duration::from_secs(300);
+    let mut last = usize::MAX;
+    let announced = loop {
+        let missing = untracked(&repo, &paths);
+        if missing == 0 {
+            break gap_announced(&repo, since);
+        }
+        if gap_announced(&repo, since) && missing == last {
+            break true;
+        }
+        assert!(Instant::now() < deadline, "{missing} of {} never recorded", paths.len());
+        last = missing;
+        std::thread::sleep(Duration::from_secs(1));
+    };
+    let missing = untracked(&repo, &paths);
+    eprintln!(
+        "burst of {} files: {}, {missing} left to the reconcile",
+        paths.len(),
+        if announced { "the source lost events and said so" } else { "the source kept up" }
+    );
+    assert!(announced || missing == 0, "{missing} files lost, and nothing said");
+
+    let result = metafolder_daemon::reconcile::reconcile(&repo).unwrap();
+    assert_eq!(result.created, missing, "the reconcile closes the gap");
+    assert_eq!(untracked(&repo, &paths), 0);
+}

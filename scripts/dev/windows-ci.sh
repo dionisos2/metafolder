@@ -8,7 +8,8 @@
 #   scripts/dev/windows-ci.sh --ref BR   # a run on branch BR (pushed first)
 #
 # The run's files land in target/windows-ci/<run id>/ — tests.log (the totals
-# and the failed tests, from run-tests.sh), disk.txt, failed-steps.log,
+# and the failed tests, from run-tests.sh), port-probe.txt (the port's
+# measures, from the port_probe example), disk.txt, failed-steps.log,
 # run.json — and target/windows-ci/latest points at the last one fetched.
 #
 # Exit status: 0 the tests passed, 1 they failed (the files are fetched
@@ -28,7 +29,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --last) last=true ;;
         --ref) shift; ref=${1:?--ref needs a branch} ;;
-        -h|--help) sed -n '2,17p' "$0" | sed 's/^# \?//'; exit 0 ;;
+        -h|--help) sed -n '2,18p' "$0" | sed 's/^# \?//'; exit 0 ;;
         *) echo "windows-ci: unknown argument $1" >&2; exit 2 ;;
     esac
     shift

@@ -123,9 +123,10 @@ pub(crate) trait Source: Send + Sync {
 const MAX_INGEST_BATCH: usize = 4096;
 
 /// What closes a gap in the stream, as a diagnostic says it: what a daemon
-/// that was down does. A reconcile picks up the new files, but follows a move
-/// only on a full hash (most files have none: it offers a candidate) and never
-/// writes `nothing` — what moved or went is the orphan scan's (doc "Orphans").
+/// that was down does. A reconcile picks up the new files and follows a move
+/// by the entry's identity or a full hash (doc "Moves and candidates"), but
+/// never writes `nothing` — what went, or moved where it could not follow, is
+/// the orphan scan's (doc "Orphans").
 pub(crate) const CLOSE_THE_GAP: &str = "run `mf reconcile` to pick up the new files, then \
                              `mf orphan detect` for those moved or deleted meanwhile";
 

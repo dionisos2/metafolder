@@ -71,7 +71,7 @@ about half an hour). What fails there is what must be
 adapted, not only compiled (`roadmap.org`). `scripts/dev/windows-ci.sh`, run where `gh` is
 logged in (the host, not the container), starts a run of the pushed `main`, waits for it
 and brings its output into `target/windows-ci/<run id>/` — the tests' totals and failures
-(`tests.log`, from `run-tests.sh`), the disk used, the failed steps — with `latest`
+(`tests.log`, from `run-tests.sh`), the port's measures (`port-probe.txt`: a store's size on disk, new and holding 10000 files, and what a `stat`, the stat fields with the identity, and a reconcile cost a file — the `port_probe` example, which runs anywhere for a comparison), the disk used, the failed steps — with `latest`
 pointing at it; `--last` fetches the newest run without starting one. The runner has
 14 GB of disk: the build keeps no incremental state nor debug info.
 

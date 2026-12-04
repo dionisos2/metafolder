@@ -49,6 +49,22 @@ jobs:
           scripts/dev/run-tests.sh --exclude metafolder-bench --no-fail-fast 2>&1 \
             | tee ci-out/tests.log
           exit "${PIPESTATUS[0]}"
+      # What the port asks to measure there (roadmap.org): a store's size on
+      # disk as it fills, and what reading each entry's identity costs (one
+      # open per entry on Windows). Released, for timings worth comparing.
+      - name: port probe
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p ci-out
+          cargo run --release -p metafolder-daemon --example port_probe 2>&1 \
+            | tee ci-out/port-probe.txt
+          probe=${PIPESTATUS[0]}
+          # Whether ReadDirectoryChangesW kept up with a burst or said it lost
+          # events: the test passes either way, and only prints which.
+          cargo test -p metafolder-daemon --test watch_tree burst -- --ignored --nocapture 2>&1 \
+            | grep -E '^burst of|test result' | tee -a ci-out/port-probe.txt
+          exit "$probe"
       # What the build took, to keep an eye on the 14 GB.
       - name: disk used
         if: always()
