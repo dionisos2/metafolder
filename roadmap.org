@@ -78,11 +78,31 @@ Nothing has run on Windows but the test binaries:
 - the GUI under WebView2 — its frame sandbox and =blob:= worker (section 1),
   a video's poster, the desktop trash (the =trash= crate's Recycle Bin), the
   file actions (=open=, reveal);
-- the shipped scripts are bash (doc "Running shipped scripts"): Git Bash, WSL,
-  or ports;
-- installing: how the daemon starts with the session (a Windows service, a
-  login task), where the binaries go, an installer;
-- =gui-e2e.sh= and the bench do not run on Windows.
+- the shipped scripts are bash (doc "Running shipped scripts"): they run
+  under Git Bash (decided 5 December 2026, user), not ported, not WSL.
+
+Next, in this order (agreed with the user, 5 December 2026):
+
+1. *Installing on Windows.* =make install= works on Windows too (decided,
+   user), putting the binaries where Windows programs usually go. The daemon
+   starts with the user's session through a *logon task* of the Task
+   Scheduler (decided, user: not a service, which would run before any login
+   under a system account, without the user's rights, files or Recycle Bin).
+   An installer is not asked for yet.
+2. *=gui-e2e.sh= behind a small platform interface* (asked by the user): the
+   scenarios stay the same on every platform; only the driver is rewritten.
+   It is mostly there already — the scenarios call a dozen helpers (=keys=,
+   =typed=, =click=, =shows=, =reads=, =focused=…) and =mf gui command=, never
+   =xdotool= or the inspector directly. To do: move those helpers and the
+   GUI's start (private display, inspector port) to
+   =scripts/dev/lib/gui-driver.sh=, the Linux driver being today's (Xvfb,
+   xdotool, WebKit's inspector through =webview.mjs=), the Windows one
+   WebView2's DevTools protocol, which both types real keys and clicks or
+   reads the page; the GUI opens that port in a test run only (it refuses
+   today the WebView2 arguments that weaken its sandbox). Run on the Windows
+   CI runner, whose desktop session is to be checked first. The bench could
+   take the same treatment (CPU load, memory, dropping the page cache), at a
+   lower priority: it measures the development machine.
 
 Testing needs Windows: =.github/workflows/windows.yml= runs the workspace's
 tests on a =windows-latest= runner, run by hand (agreed 2 December 2026:
