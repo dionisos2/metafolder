@@ -4,12 +4,12 @@
 # GitHub keys (doc "Platform"). Run it where `gh` is logged in — the host, not
 # the container:
 #
-#   scripts/dev/port-ci.sh               # start a Windows run on main, wait, fetch it
-#   scripts/dev/port-ci.sh --os macos    # the same on macOS
-#   scripts/dev/port-ci.sh --last        # fetch the newest run, start nothing
-#   scripts/dev/port-ci.sh --ref BR      # a run on branch BR (pushed first)
+#   scripts/dev/port-ci.sh windows            # start a run on main, wait, fetch it
+#   scripts/dev/port-ci.sh macos              # the same on macOS
+#   scripts/dev/port-ci.sh windows --last     # fetch the newest run, start nothing
+#   scripts/dev/port-ci.sh macos --ref BR     # a run on branch BR (pushed first)
 #
-# scripts/dev/windows-ci.sh is this with --os windows.
+# The system comes first and is always named: windows or macos.
 #
 # The run's files land in target/<os>-ci/<run id>/ — tests.log (the totals
 # and the failed tests, from run-tests.sh), port-probe.txt (the port's
@@ -19,32 +19,31 @@
 # Exit status: 0 the tests passed, 1 they failed (the files are fetched
 # anyway), 2 nothing was run (no gh, the branch not pushed…).
 #
-# PORT_CI_REMOTE (or WINDOWS_CI_REMOTE) names the GitHub remote (default: origin2).
+# PORT_CI_REMOTE names the GitHub remote (default: origin2).
 
 set -uo pipefail
 
 repo=$(git rev-parse --show-toplevel) || exit 2
 cd "$repo" || exit 2
 
-remote=${PORT_CI_REMOTE:-${WINDOWS_CI_REMOTE:-origin2}}
+remote=${PORT_CI_REMOTE:-origin2}
 ref=main
 last=false
-os=windows
+case "${1:-}" in
+    windows|macos) os=$1; shift ;;
+    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \?//'; exit 0 ;;
+    *) echo "port-ci: name the system first: windows or macos (got '${1:-}')" >&2; exit 2 ;;
+esac
 while [ $# -gt 0 ]; do
     case "$1" in
         --last) last=true ;;
         --ref) shift; ref=${1:?--ref needs a branch} ;;
-        --os) shift; os=${1:?--os needs windows or macos} ;;
         -h|--help) sed -n '2,23p' "$0" | sed 's/^# \?//'; exit 0 ;;
         *) echo "port-ci: unknown argument $1" >&2; exit 2 ;;
     esac
     shift
 done
 
-case "$os" in
-    windows|macos) ;;
-    *) echo "port-ci: no CI for $os (windows or macos)" >&2; exit 2 ;;
-esac
 name="$os-ci"
 
 die() { echo "$name: $*" >&2; exit 2; }

@@ -94,7 +94,7 @@ The same questions. Names differing only in Unicode normalisation are matched
 where the filesystem ignores it (doc "Unicode normalisation of names"): the
 probe and the lookups are tested here by a hard link, to be seen on APFS.
 =.github/workflows/macos.yml= runs the tests on a =macos-latest= runner, by
-hand as the Windows one (=scripts/dev/port-ci.sh --os macos=): never run yet.
+hand as the Windows one (=scripts/dev/port-ci.sh macos=): never run yet.
 
 * Storage: what is left after the dense id work
 The invariant "a record keeps its dense id between two reindexes" is built (doc

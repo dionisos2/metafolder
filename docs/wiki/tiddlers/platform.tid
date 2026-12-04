@@ -73,7 +73,7 @@ it holds the tests of the real watcher, and the runner has nothing else to run (
 about half an hour). What fails there is what must be
 adapted, not only compiled (`roadmap.org`). `.github/workflows/macos.yml` is the same on a
 `macos-latest` runner (FSEvents for the watcher), run by hand too (`gh workflow run macos`).
-`scripts/dev/port-ci.sh [--os windows|macos]` (`windows-ci.sh` is its `--os windows`), run where `gh` is
+`scripts/dev/port-ci.sh windows` (or `macos`), run where `gh` is
 logged in (the host, not the container), starts a run of the pushed `main`, waits for it
 and brings its output into `target/<os>-ci/<run id>/` — the tests' totals and failures
 (`tests.log`, from `run-tests.sh`), the port's measures (`port-probe.txt`: a store's size on disk, new and holding 10000 files, and what a `stat`, the stat fields with the identity, and a reconcile cost a file — the `port_probe` example, which runs anywhere for a comparison), the disk used, the failed steps — with `latest`
