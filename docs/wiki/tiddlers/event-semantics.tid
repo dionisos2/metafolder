@@ -44,10 +44,13 @@ So before anything is written, an arrival with no metarecord is matched against
 the batch's earlier departures — removals and renames away — that are gone from
 disk and still tracked. Its ''identity'' first, `mfr_inode`, which a move within a
 filesystem keeps: the departure of the same identity and kind, when their birth
-time (`mfr_btime`, both recorded) or the stat a move keeps — type, size, mtime —
-agrees too. The second condition is there because an inode number freed by a
+time (`mfr_btime`) agrees too — or, unless both have one, the stat a move keeps:
+type, size, mtime. The second condition is there because an inode number freed by a
 removal is handed out again, and a file created in the same batch may get it; it
-is born later. The birth time is what pairs a directory moved and worked in within
+is born later, and a differing birth time decides even against an equal stat — a
+copy that keeps the mtime (`cp -p`, an archive extracted again) is still a new
+file. A reconcile follows a move made while nobody watched by the same rule
+([[Moves and candidates]]). The birth time is what pairs a directory moved and worked in within
 the batch — `mv in/trip out/trip`, a file written in it — whose mtime changed with
 its content. Without an identity on either side (a record a reconcile has not
 refreshed yet, FAT or exFAT) the stat decides, and the name between alike files, as

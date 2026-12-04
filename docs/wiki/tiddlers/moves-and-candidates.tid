@@ -9,7 +9,9 @@ A whole-repository reconcile, step by step:
 
 ''2.'' Walks the disk, collecting every eligible path.
 
-''3. Fingerprint phase'' — for each orphan, among the unmatched paths on disk:
+''3. Identity phase'' — each orphan that holds an identity (`mfr_inode`) follows the unmatched path on disk holding the same entry: the same identity and kind, and the same birth time (`mfr_btime`) when both have one, else the same size and mtime — the rule the watcher pairs a move's halves by ([[Event semantics]]). The identity alone is no proof: a number freed by a deletion is handed out again, and the new file holding it is born later (or, with no birth time, differs in size or mtime). Folders go first, so a moved folder takes its content along. A match is ''definitive'', counted as `moved`, and costs no hashing: one `stat` per unmatched path, and nothing at all when no orphan has an identity.
+
+''4. Fingerprint phase'' — for each orphan still unmatched, among the unmatched paths on disk:
 
 |!Evidence |!Verdict |
 |same size, same partial hash, same full hash |''definitive'': `mfr_path` follows the file and its `mfr_*` fields are refreshed — counted as `moved` |
@@ -18,13 +20,13 @@ A whole-repository reconcile, step by step:
 |different size or partial hash |no match |
 |no size stored |the orphan is skipped: nothing to go on |
 
-''4. Similarity phase'', only with a threshold — the still-unmatched orphans and new paths scored on names and sizes ([[File similarity]]);
+''5. Similarity phase'', only with a threshold — the still-unmatched orphans and new paths scored on names and sizes ([[File similarity]]);
 
-''5. Create'' — new paths claimed by nothing get their metarecord (with missing parent directories); a path that is some orphan's candidate is ''not'' created, it waits for your decision;
+''6. Create'' — new paths claimed by nothing get their metarecord (with missing parent directories); a path that is some orphan's candidate is ''not'' created, it waits for your decision;
 
-''6.'' Orphans matched by nothing keep their stale path, untouched — reconcile never sets `mfr_path` to `nothing`;
+''7.'' Orphans matched by nothing keep their stale path, untouched — reconcile never sets `mfr_path` to `nothing`;
 
-''7. Refresh'' the stat fields of what is in place (only changed fields are written, so an idle reconcile adds nothing to the log; hashes are left alone), then the ''MIME'' and ''metadata'' phases for files lacking them.
+''8. Refresh'' the stat fields of what is in place (only changed fields are written, so an idle reconcile adds nothing to the log; hashes are left alone), then the ''MIME'' and ''metadata'' phases for files lacking them.
 
 All of it is one transaction, one write. Offline mount points are pruned from the walk
 and from the orphan split: their existence on disk is unknown, not false.
@@ -39,6 +41,7 @@ A candidate in the result:
 ```
 
 Confirm one by writing the orphan's `mfr_path` (forced); until then it is offered again.
-Directories are matched by path only, so a moved directory is an orphan with, at best,
-a similarity candidate. Following orphans by content outside a reconcile:
+Directories have no fingerprint: one without an identity (FAT, exFAT, a record from
+before identities) is matched by path only, so moved it is an orphan with, at best, a
+similarity candidate. Following orphans by content outside a reconcile:
 `mf orphan relink` ([[Relinking orphans]]).

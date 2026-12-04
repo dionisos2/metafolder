@@ -99,6 +99,63 @@ pub fn stat_fields(path: &Path) -> Result<Vec<Field>> {
     Ok(fields)
 }
 
+/// What tells an entry from another that took its number: an inode freed by
+/// a removal is handed out again, so a same identity alone is no proof
+/// (doc "Event semantics"). Read from stat fields or a record's, alike.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EntryMark {
+    pub identity: Option<String>,
+    pub kind: Option<String>,
+    pub btime: Option<i64>,
+    pub size: Option<i64>,
+    pub mtime: Option<i64>,
+}
+
+impl EntryMark {
+    /// The mark of the fields `get` reads by name.
+    pub fn of<'a>(get: impl Fn(&str) -> Option<&'a Value>) -> Self {
+        let string = |name| match get(name) {
+            Some(Value::String(s)) => Some(s.clone()),
+            _ => None,
+        };
+        let int = |name| match get(name) {
+            Some(Value::Int(n) | Value::DateTime(n)) => Some(*n),
+            _ => None,
+        };
+        EntryMark {
+            identity: string("mfr_inode"),
+            kind: string("mfr_type"),
+            btime: int("mfr_btime"),
+            size: int("mfr_size"),
+            mtime: int("mfr_mtime"),
+        }
+    }
+
+    /// The mark of stat fields.
+    pub fn of_fields(fields: &[Field]) -> Self {
+        Self::of(|name| fields.iter().find(|f| f.name == name).map(|f| &f.value))
+    }
+
+    /// Whether `self` and `other` are one entry: the same identity and kind,
+    /// and the same birth time when both have one — a new file holding a
+    /// freed number is born later, even with the size and mtime of the old
+    /// one (`cp -p`, an archive extracted again). Without both birth times,
+    /// the same size and mtime, which a move keeps.
+    pub fn is_same_entry(&self, other: &Self) -> bool {
+        if self.identity.is_none() || self.identity != other.identity || self.kind != other.kind {
+            return false;
+        }
+        match (self.btime, other.btime) {
+            (Some(a), Some(b)) => a == b,
+            _ => {
+                self.size.is_some()
+                    && self.mtime.is_some()
+                    && (self.size, self.mtime) == (other.size, other.mtime)
+            }
+        }
+    }
+}
+
 /// The entry's identity and its number of names, from the `stat` already
 /// made: `<dev>:<ino>`, no extra call — but for the filesystem's type, asked
 /// once per device.
@@ -284,6 +341,35 @@ mod tests {
         assert!(macos_identity_is_stable("hfs"));
         assert!(!macos_identity_is_stable("msdos")); // FAT12, 16 and 32
         assert!(!macos_identity_is_stable("exfat"));
+    }
+
+    fn mark(btime: Option<i64>, size: i64, mtime: i64) -> EntryMark {
+        EntryMark {
+            identity: Some("1:2".into()),
+            kind: Some("file".into()),
+            btime,
+            size: Some(size),
+            mtime: Some(mtime),
+        }
+    }
+
+    #[test]
+    fn one_entry_is_its_identity_confirmed_by_its_birth_or_its_stat() {
+        let old = mark(Some(10), 5, 20);
+        // Moved and edited: born at the same time.
+        assert!(old.is_same_entry(&mark(Some(10), 9, 30)));
+        // A new file at the freed number, even with the old size and mtime.
+        assert!(!old.is_same_entry(&mark(Some(11), 5, 20)));
+        // No birth time on one side: the stat a move keeps decides.
+        assert!(old.is_same_entry(&mark(None, 5, 20)));
+        assert!(!old.is_same_entry(&mark(None, 9, 20)));
+        // Another identity, kind, or none at all.
+        let other = EntryMark { identity: Some("1:3".into()), ..old.clone() };
+        assert!(!old.is_same_entry(&other));
+        let dir = EntryMark { kind: Some("dir".into()), ..old.clone() };
+        assert!(!old.is_same_entry(&dir));
+        let none = EntryMark { identity: None, ..old.clone() };
+        assert!(!none.is_same_entry(&none));
     }
 
     fn field<'a>(fields: &'a [Field], name: &str) -> Option<&'a Value> {

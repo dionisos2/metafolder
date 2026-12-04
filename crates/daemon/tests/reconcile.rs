@@ -83,6 +83,15 @@ fn set_field(repo: &RepoState, uuid: Uuid, name: &str, value: Value) {
     w.commit().unwrap();
 }
 
+/// Drops the identity the reconcile recorded, so a move is left to the
+/// fingerprint (a record from before identities, or a filesystem with none).
+fn forget_identity(repo: &RepoState, uuid: Uuid) {
+    let mut conn = repo.conn.lock().unwrap();
+    let mut w = Writer::begin(&mut conn, None).unwrap();
+    w.delete_fields_named(uuid, "mfr_inode").unwrap();
+    w.commit().unwrap();
+}
+
 fn run(repo: &RepoState) -> ReconcileResult {
     reconcile::reconcile(repo).unwrap()
 }
@@ -391,6 +400,7 @@ fn test_reconcile_partial_match_without_full_hash_is_a_candidate() {
     let partial = fingerprint::partial_hash(&root.join("song.mp3")).unwrap();
     set_field(&repo, uuid, "mfr_partial_hash", Value::String(partial));
     // No mfr_full_hash stored → identity cannot be confirmed automatically.
+    forget_identity(&repo, uuid);
 
     std::fs::rename(root.join("song.mp3"), root.join("renamed.mp3")).unwrap();
     let result = run(&repo);
@@ -415,6 +425,7 @@ fn test_reconcile_size_only_match_is_a_weak_candidate() {
     run(&repo);
     let uuid = resolve(&repo, "/doc.txt").unwrap();
     // No hashes stored at all (normal after a plain create).
+    forget_identity(&repo, uuid);
 
     std::fs::rename(root.join("doc.txt"), root.join("moved.txt")).unwrap();
     let result = run(&repo);
@@ -424,6 +435,119 @@ fn test_reconcile_size_only_match_is_a_weak_candidate() {
     assert_eq!(result.candidates[0].metarecord_uuid, uuid);
     assert_eq!(result.candidates[0].matches[0].fingerprint, "size");
     assert!(resolve(&repo, "/moved.txt").is_none(), "candidate file is not auto-created");
+}
+
+// ── Identity phase (doc "Moves and candidates") ──────────────────────────────
+
+#[test]
+fn a_file_moved_while_unwatched_is_followed_by_its_identity() {
+    let (repo, root) = setup("identity_move");
+    write_file(&root, "a.txt", b"12345");
+    run(&repo);
+    let uuid = resolve(&repo, "/a.txt").unwrap();
+    assert!(field_value(&repo, uuid, "mfr_inode").is_some(), "the reconcile records it");
+
+    // No hash stored: only the identity can tell it is the same file.
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::rename(root.join("a.txt"), root.join("sub/b.txt")).unwrap();
+    let result = run(&repo);
+
+    assert_eq!(result.moved, 1);
+    assert!(result.candidates.is_empty());
+    assert_eq!(resolve(&repo, "/sub/b.txt"), Some(uuid), "the record follows the file");
+    // The folder is made by the move, as a fingerprint's makes it: not counted.
+    assert_eq!(result.created, 0);
+    assert!(resolve(&repo, "/sub").is_some());
+}
+
+#[test]
+fn a_file_moved_and_edited_while_unwatched_is_followed_by_its_birth() {
+    let (repo, root) = setup("identity_edit");
+    write_file(&root, "a.txt", b"12345");
+    run(&repo);
+    let uuid = resolve(&repo, "/a.txt").unwrap();
+    if field_value(&repo, uuid, "mfr_btime").is_none() {
+        return; // No birth time on this filesystem: the stat decides, and it changed.
+    }
+
+    std::fs::rename(root.join("a.txt"), root.join("b.txt")).unwrap();
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(root.join("b.txt"))
+        .and_then(|mut f| std::io::Write::write_all(&mut f, b"more"))
+        .unwrap();
+    let result = run(&repo);
+
+    assert_eq!(result.moved, 1);
+    assert_eq!(resolve(&repo, "/b.txt"), Some(uuid));
+    assert_eq!(field_value(&repo, uuid, "mfr_size"), Some(Value::Int(9)), "refreshed");
+}
+
+#[test]
+fn a_new_file_holding_a_freed_identity_is_not_the_old_one() {
+    let (repo, root) = setup("identity_reused");
+    write_file(&root, "a.txt", b"12345");
+    run(&repo);
+    let uuid = resolve(&repo, "/a.txt").unwrap();
+    std::fs::remove_file(root.join("a.txt")).unwrap();
+    write_file(&root, "b.txt", b"other content");
+    // Whether or not the filesystem handed the number out again, make the
+    // record claim the new file's: what tells them apart is the rest.
+    let new_identity = {
+        let stat = metafolder_daemon::fs_meta::stat_fields(&root.join("b.txt")).unwrap();
+        stat.into_iter().find(|f| f.name == "mfr_inode").unwrap().value
+    };
+    set_field(&repo, uuid, "mfr_inode", new_identity);
+    if field_value(&repo, uuid, "mfr_btime").is_some() {
+        // Born at another time, whatever the stat says.
+        set_field(&repo, uuid, "mfr_btime", Value::DateTime(1));
+    }
+
+    let result = run(&repo);
+    assert_eq!(result.moved, 0, "{result:?}");
+    assert_ne!(resolve(&repo, "/b.txt"), Some(uuid), "the new file has its own record");
+    assert!(resolve(&repo, "/b.txt").is_some());
+}
+
+#[test]
+fn a_birth_time_that_differs_overrides_an_equal_stat() {
+    // A copy keeping the mtime (cp -p, an archive extracted again) at a freed
+    // number: same size and mtime, yet another file.
+    let (repo, root) = setup("identity_birth");
+    write_file(&root, "a.txt", b"12345");
+    run(&repo);
+    let uuid = resolve(&repo, "/a.txt").unwrap();
+    if field_value(&repo, uuid, "mfr_btime").is_none() {
+        return; // No birth time on this filesystem.
+    }
+    std::fs::rename(root.join("a.txt"), root.join("b.txt")).unwrap();
+    set_field(&repo, uuid, "mfr_btime", Value::DateTime(1));
+
+    let result = run(&repo);
+    assert_eq!(result.moved, 0, "{result:?}");
+    assert_ne!(resolve(&repo, "/b.txt"), Some(uuid));
+}
+
+#[test]
+fn a_folder_moved_while_unwatched_takes_its_content_along() {
+    let (repo, root) = setup("identity_dir");
+    write_file(&root, "d/x.txt", b"x");
+    write_file(&root, "d/e/y.txt", b"yy");
+    run(&repo);
+    let d = resolve(&repo, "/d").unwrap();
+    let x = resolve(&repo, "/d/x.txt").unwrap();
+    let y = resolve(&repo, "/d/e/y.txt").unwrap();
+
+    std::fs::create_dir_all(root.join("p")).unwrap();
+    std::fs::rename(root.join("d"), root.join("p/q")).unwrap();
+    let result = run(&repo);
+
+    assert_eq!(resolve(&repo, "/p/q"), Some(d), "{result:?}");
+    assert_eq!(resolve(&repo, "/p/q/x.txt"), Some(x));
+    assert_eq!(resolve(&repo, "/p/q/e/y.txt"), Some(y));
+    assert_eq!(result.moved, 1, "one move, the folder's");
+    assert_eq!(result.created, 0, "/p is made by the move");
+    assert!(result.candidates.is_empty());
 }
 
 // ── MIME detection (doc "File metadata fields") ─────────────────────────────

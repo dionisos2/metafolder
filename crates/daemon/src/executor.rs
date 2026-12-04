@@ -968,18 +968,10 @@ fn identity_of(value: Option<&Value>) -> Option<String> {
 struct Gone {
     index: usize,
     path: RelPath,
-    kind: Option<String>,
     key: Option<StatKey>,
     identity: Option<String>,
-    btime: Option<i64>,
-}
-
-/// A `datetime` value's milliseconds.
-fn millis_of(value: Option<&Value>) -> Option<i64> {
-    match value {
-        Some(Value::DateTime(ms)) => Some(*ms),
-        _ => None,
-    }
+    /// What tells it from a new entry that took its number.
+    mark: fs_meta::EntryMark,
 }
 
 /// `path` with its leading `from` replaced by `to`, when it lies at or under
@@ -1007,25 +999,21 @@ fn store_path(moves: &[(RelPath, RelPath)], path: &RelPath) -> Option<RelPath> {
 }
 
 /// Which of the departures `open` the arrival `to` (its stat fields `stat`)
-/// is, as a position in `open`. Its identity first: the departure of the same
-/// identity and kind, when the birth time (both recorded) or the stat a move
-/// keeps agrees too — an inode number freed by a removal is handed out again,
-/// and a new file holding it is born later. A moved directory whose content
-/// changed in the batch has another mtime, not another identity nor birth.
+/// is, as a position in `open`. Its identity first: the departure that is the
+/// same entry ([`fs_meta::EntryMark::is_same_entry`]) — the same identity and
+/// kind, and the same birth time when both have one, else the stat a move
+/// keeps: an inode number freed by a removal is handed out again, and a new
+/// file holding it is born later. A moved directory whose content changed in
+/// the batch has another mtime, not another identity nor birth.
 /// Then the stat, left to the name as [`pick_departure`] does, over the
 /// departures not of another identity.
 fn choose_gone(to: &RelPath, stat: &[Field], open: &[Gone]) -> Option<usize> {
     let of = |name: &str| stat.iter().find(|f| f.name == name).map(|f| &f.value);
-    let kind = identity_of(of("mfr_type"));
     let key = stat_key(of("mfr_type"), of("mfr_size"), of("mfr_mtime"));
     let identity = identity_of(of("mfr_inode"));
-    let btime = millis_of(of("mfr_btime"));
     if identity.is_some() {
-        let found = open.iter().position(|g| {
-            g.identity == identity
-                && g.kind == kind
-                && ((btime.is_some() && g.btime == btime) || (key.is_some() && g.key == key))
-        });
+        let mark = fs_meta::EntryMark::of_fields(stat);
+        let found = open.iter().position(|g| g.mark.is_same_entry(&mark));
         if found.is_some() {
             return found;
         }
@@ -1076,14 +1064,13 @@ fn pair_halves(
                 open.push(Gone {
                     index: j,
                     path: from.clone(),
-                    kind: identity_of(record.get("mfr_type")),
                     key: stat_key(
                         record.get("mfr_type"),
                         record.get("mfr_size"),
                         record.get("mfr_mtime"),
                     ),
                     identity: identity_of(record.get("mfr_inode")),
-                    btime: millis_of(record.get("mfr_btime")),
+                    mark: fs_meta::EntryMark::of(|name| record.get(name)),
                 });
             }
             FsEvent::Create(to) | FsEvent::RenameTo(to) | FsEvent::CreatedThenRenamed(_, to)
@@ -2004,6 +1991,37 @@ pub fn spawn(repo: &Arc<RepoState>, quiet: Duration) -> ExecutorHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_freed_number_born_again_is_no_departure_even_with_its_stat() {
+        // `rm a; cp -p b c` where c took a's number: the same size and mtime,
+        // born later — not a's move.
+        let gone = Gone {
+            index: 0,
+            path: RelPath::from("/a"),
+            key: Some(("file".into(), 5, 20)),
+            identity: Some("1:2".into()),
+            mark: fs_meta::EntryMark {
+                identity: Some("1:2".into()),
+                kind: Some("file".into()),
+                btime: Some(10),
+                size: Some(5),
+                mtime: Some(20),
+            },
+        };
+        let stat = |btime: i64| {
+            vec![
+                Field::new("mfr_type", Value::String("file".into())),
+                Field::new("mfr_size", Value::Int(5)),
+                Field::new("mfr_mtime", Value::DateTime(20)),
+                Field::new("mfr_btime", Value::DateTime(btime)),
+                Field::new("mfr_inode", Value::String("1:2".into())),
+            ]
+        };
+        let open = [gone];
+        assert_eq!(choose_gone(&RelPath::from("/c"), &stat(10), &open), Some(0));
+        assert_eq!(choose_gone(&RelPath::from("/c"), &stat(11), &open), None);
+    }
 
     fn from(p: &str) -> FsEvent {
         FsEvent::RenameFrom(p.into())

@@ -14,8 +14,7 @@ use serde_json::{json, Value};
 
 mod common;
 use common::journey::{
-    journey_repo, orphan_count, reconcile, reconcile_agrees, request, root_metarecord, settle_on,
-    tracked_paths,
+    journey_repo, orphan_count, reconcile, reconcile_agrees, request, settle_on, tracked_paths,
 };
 use common::{Fs, Regime};
 
@@ -77,8 +76,9 @@ async fn test_a_kernel_overflow_is_announced_and_closed_by_what_it_names() {
         .iter()
         .find(|m| m.contains("mf reconcile"))
         .unwrap_or_else(|| panic!("the overflow is announced: {said:?}"));
-    // A reconcile picks up the new files, but neither a deletion (it never
-    // writes `nothing`) nor, mostly, a move: the notice names the orphan scan.
+    // A reconcile picks up the new files and the moves it can follow, but
+    // never a deletion (it never writes `nothing`): the notice names the
+    // orphan scan.
     assert!(notice.contains("mf orphan detect"), "{notice}");
 
     // The watcher carries on after the gap.
@@ -90,34 +90,13 @@ async fn test_a_kernel_overflow_is_announced_and_closed_by_what_it_names() {
     )
     .await;
 
-    // The reconcile closes what it can: the lost creation. The lost rename is
-    // a file the watcher tracked, so no full hash is stored: the reconcile
-    // offers it as a candidate for the record left at the old path rather
-    // than following it (doc "Moves and candidates")…
+    // The reconcile closes what it can: the lost creation, and the lost
+    // rename, followed by the file's identity — no hash needed (doc "Moves
+    // and candidates").
     let result = reconcile(&app, &repo, "after the overflow").await;
     assert_eq!(result["created"], 1, "{result}");
-    assert_eq!(result["moved"], 0, "{result}");
-    assert_eq!(
-        result["candidates"],
-        json!([{
-            "metarecord_uuid": old,
-            "stale_path": "/old.txt",
-            "matches": [{"path": "/renamed.txt", "fingerprint": "size"}],
-        }]),
-    );
-    // …confirmed by writing the record's position.
-    let parent = root_metarecord(&app, &repo).await;
-    let (status, body) = request(
-        &app,
-        "PUT",
-        &format!("/repos/{repo}/metarecords/{old}/fields/mfr_path"),
-        Some(json!({
-            "value": {"type": "tree_ref", "value": {"parent": parent, "name": "renamed.txt"}},
-            "force": true,
-        })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "confirming the candidate: {body}");
+    assert_eq!(result["moved"], 1, "{result}");
+    assert_eq!(result["candidates"], json!([]), "{result}");
     assert_eq!(uuid_at(&app, &repo, "renamed.txt").await, old, "the rename kept its record");
 
     // The lost deletion is the orphan scan's: the one record whose file is gone.

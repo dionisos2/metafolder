@@ -233,6 +233,11 @@ pub fn reconcile_full_reported(
         }
     }
 
+    // Step 2 — identity phase: an orphan follows the new path holding its
+    // identity, as the watcher pairs a move's two halves.
+    result.moved +=
+        follow_identities(&mut writer, &cache, &root, &mut orphans, &mut new_files, reporter)?;
+
     // Step 3 — fingerprint phase. Hashes of disk files are computed lazily
     // and memoised across orphans. Per-orphan match lists are kept so the
     // similarity phase can extend them.
@@ -810,6 +815,87 @@ pub(crate) fn create_record_for(
     fields.extend(extra_fields.iter().cloned());
     let created = writer.create_metarecord(fields)?;
     Ok(created.uuid)
+}
+
+/// Re-points each orphan of `orphans` (with its stale path) that holds an
+/// identity (`mfr_inode`) at the new path of `new_files` holding the same
+/// entry — the same identity, confirmed by the birth time or the stat a move
+/// keeps, since a number freed by a removal is handed out again
+/// ([`fs_meta::EntryMark::is_same_entry`]). Folders first, by depth: a moved
+/// folder takes its content along, which then is no orphan any more and its
+/// new paths no new files — both lists lose them. Returns the moves made.
+/// Costs nothing when no orphan has an identity; otherwise one stat per new
+/// path (doc "Moves and candidates").
+fn follow_identities(
+    writer: &mut Writer,
+    cache: &Forest,
+    root: &Path,
+    orphans: &mut Vec<(Uuid, String)>,
+    new_files: &mut Vec<(RelPath, Metadata)>,
+    reporter: &Reporter,
+) -> Result<usize, ApiError> {
+    let mut marked: Vec<(usize, Uuid, fs_meta::EntryMark)> = Vec::new();
+    for (uuid, stale) in orphans.iter() {
+        let Some(record) = Rows::metarecord(writer.store(), *uuid)? else { continue };
+        let mark = fs_meta::EntryMark::of(|name| record.get(name));
+        if mark.identity.is_some() {
+            marked.push((stale.matches('/').count(), *uuid, mark));
+        }
+    }
+    if marked.is_empty() {
+        return Ok(0);
+    }
+    reporter.progress("identity", None, None);
+    let mut arrivals: HashMap<String, Vec<(RelPath, fs_meta::EntryMark)>> = HashMap::new();
+    for (rel, _) in new_files.iter() {
+        let Ok(stat) = fs_meta::stat_fields_in(root, &rel.to_abs(root)) else { continue };
+        let mark = fs_meta::EntryMark::of_fields(&stat);
+        if let Some(identity) = mark.identity.clone() {
+            arrivals.entry(identity).or_default().push((rel.clone(), mark));
+        }
+    }
+    let present = |writer: &Writer, uuid: Uuid| -> Result<bool, ApiError> {
+        Ok(cache
+            .rel_path_of(writer.store(), uuid)?
+            .is_some_and(|rel| metafolder_core::fsentry::path_present(&rel.to_abs(root))))
+    };
+    marked.sort_by_key(|(depth, _, _)| *depth);
+    let mut moved = 0;
+    for (_, uuid, mark) in marked {
+        if reporter.is_cancelled() {
+            return Err(cancelled());
+        }
+        let Some(candidates) = mark.identity.as_ref().and_then(|id| arrivals.get_mut(id)) else {
+            continue;
+        };
+        let Some(k) = candidates.iter().position(|(_, other)| mark.is_same_entry(other)) else {
+            continue;
+        };
+        // A folder moved before carried it to where it is.
+        if present(writer, uuid)? {
+            continue;
+        }
+        let (rel, _) = candidates.swap_remove(k);
+        apply_move(writer, cache, root, uuid, &rel)?;
+        moved += 1;
+    }
+    if moved > 0 {
+        let mut stale = Vec::with_capacity(orphans.len());
+        for orphan in orphans.drain(..) {
+            if !present(writer, orphan.0)? {
+                stale.push(orphan);
+            }
+        }
+        *orphans = stale;
+        let mut unclaimed = Vec::with_capacity(new_files.len());
+        for entry in new_files.drain(..) {
+            if cache.resolve_rel(writer.store(), "mfr_path", &entry.0)?.is_none() {
+                unclaimed.push(entry);
+            }
+        }
+        *new_files = unclaimed;
+    }
+    Ok(moved)
 }
 
 /// Re-points an orphaned metarecord at its recovered location and refreshes its

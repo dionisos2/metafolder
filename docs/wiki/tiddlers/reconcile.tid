@@ -1,14 +1,14 @@
 title: Reconcile
 tags: [[File tracking]]
 kind: overview
-summary: Reconcile walks the tree on demand: it creates what is missing, recognises moved files by their content, refreshes what changed — and never marks a file deleted.
+summary: Reconcile walks the tree on demand: it creates what is missing, recognises moved files by their identity or their content, refreshes what changed — and never marks a file deleted.
 
 The watcher records what happens while the daemon runs; ''reconcile'' makes the store
 agree with the disk after the fact. It walks the repository — pruned by eligibility and
 by offline mount points ([[Offline subtrees]]) — and, in one write:
 
 * ''creates'' a metarecord for every eligible file and directory that has none;
-* recognises files that ''moved'' while nobody watched, by their content fingerprint, and follows them ([[Moves and candidates]]);
+* recognises files and folders that ''moved'' while nobody watched, by their identity (`mfr_inode`, confirmed against a reused number) or their content fingerprint, and follows them ([[Moves and candidates]]);
 * ''refreshes'' the stat fields of what is still in place, catching edits made while the watcher was off;
 * fills in the MIME type and the embedded metadata of files that lack them.
 
