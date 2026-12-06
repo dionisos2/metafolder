@@ -28,6 +28,11 @@
 # Without node, or an inspector that does not answer, those scenarios are a
 # loud SKIP.
 #
+# All of that is the Linux driver's: the scenarios call only the functions of
+# scripts/dev/lib/gui-driver.sh (keys, typed, drag, right_click_at, webview),
+# and on Windows its other driver does the same through WebView2's DevTools
+# protocol. GUI_E2E_DRIVER=linux|windows overrides the choice made by uname.
+#
 # Not part of check.sh: it needs a display, the WebView and a built frontend.
 #
 # Prerequisites:
@@ -39,7 +44,7 @@
 #   - Xvfb (Arch: xorg-server-xvfb), else a display ($DISPLAY or
 #     $WAYLAND_DISPLAY) and no keyboard scenario;
 #   - xdotool, for the keyboard scenarios;
-#   - node, for the keyboard and clicking ones.
+#   - node, for the keyboard and clicking ones, and for picking free ports.
 #
 # METAFOLDER_BIN_DIR (default target/debug) names the directory of the three
 # binaries; scripts/dev/coverage.sh points it at instrumented ones, which is why
@@ -95,12 +100,20 @@ done
 . scripts/dev/lib/daemon-fixture.sh
 # shellcheck source=lib/assert.sh
 . scripts/dev/lib/assert.sh
+# shellcheck source=lib/gui-driver.sh
+. scripts/dev/lib/gui-driver.sh
 
 die() { echo "error: $*" >&2; exit 2; }
 
 df_available && [ -x "$GUI_BIN" ] \
     || die "build first: cargo build -p metafolder-daemon -p metafolder-cli -p metafolder-gui"
-command -v Xvfb >/dev/null || [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] \
+command -v node >/dev/null || die "node is needed (free ports, the page, keys)"
+case ${GUI_E2E_DRIVER:-$(uname -s)} in
+    linux | Linux) driver_use linux ;;
+    windows | MINGW* | MSYS* | CYGWIN*) driver_use windows ;;
+    *) die "no driver for $(uname -s): GUI_E2E_DRIVER=linux|windows" ;;
+esac
+[ "$DRIVER" = windows ] || command -v Xvfb >/dev/null || [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] \
     || die "no Xvfb and no display (\$DISPLAY / \$WAYLAND_DISPLAY)"
 
 # The fixture moves XDG_RUNTIME_DIR to a private directory (its own auth
@@ -115,14 +128,11 @@ fi
 DF_MASS_WRITE_THRESHOLD=20
 df_start || die "the daemon did not start"
 WORK=$_DF_TMP
-GUI_PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')
-GUI_PID=""
-XVFB_PID=""
-INSPECTOR_PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')
+GUI_PORT=$(free_port)
 
 cleanup() {
     [ -n "$GUI_PID" ] && kill "$GUI_PID" 2>/dev/null && wait "$GUI_PID" 2>/dev/null
-    [ -n "$XVFB_PID" ] && kill "$XVFB_PID" 2>/dev/null && wait "$XVFB_PID" 2>/dev/null
+    driver_stop
     if $KEEP_LOGS; then
         [ -n "$_DF_DPID" ] && kill "$_DF_DPID" 2>/dev/null
         echo "logs kept in $WORK"
@@ -133,30 +143,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The private X server: a free display number of its own choosing (-displayfd),
-# a US keymap, nothing else on it. The GUI is told to use X even under Wayland.
-KEYBOARD=false
-if command -v Xvfb >/dev/null; then
-    Xvfb -displayfd 1 -screen 0 1280x800x24 -nolisten tcp \
-        >"$WORK/xvfb.display" 2>"$WORK/xvfb.log" &
-    XVFB_PID=$!
-    for _ in $(seq 1 40); do
-        [ -s "$WORK/xvfb.display" ] && break
-        sleep 0.25
-    done
-    [ -s "$WORK/xvfb.display" ] || die "Xvfb did not start: $(tail -n 3 "$WORK/xvfb.log")"
-    DISPLAY=":$(head -n 1 "$WORK/xvfb.display")"
-    export DISPLAY GDK_BACKEND=x11
-    unset WAYLAND_DISPLAY
-    command -v xdotool >/dev/null && KEYBOARD=true
-fi
+# A display of the run's own where the platform has one (Linux: Xvfb).
+driver_display || die "no display of its own"
 
 mfg() { "$_DF_MF" gui --gui-url "http://127.0.0.1:$GUI_PORT" "$@"; }
 
 # The GUI reads a private copy of the installed configuration, so a scenario can
 # install a script of its own and the user's edits to theirs (keybindings, a
 # user command) cannot change an outcome. The rendered docs are only linked.
-CONFIG_SRC="${XDG_CONFIG_HOME:-$HOME/.config}/metafolder"
+CONFIG_SRC=$(driver_config_root)
 CONFIG_HOME="$WORK/config"
 mkdir -p "$CONFIG_HOME/metafolder"
 for part in cli core daemon gui scripts; do
@@ -224,10 +219,8 @@ $UNSANDBOXED && gui_args+=(--allow-unsandboxed-webview)
 $IN_WEBVIEW && gui_args+=(--decode-in-webview)
 # What the GUI runs (scripts) finds this mf first; the GUI itself tells it which
 # GUI and daemon to reach (doc "Scripting the GUI").
-WEBKIT_INSPECTOR_HTTP_SERVER="127.0.0.1:$INSPECTOR_PORT" \
-    XDG_CONFIG_HOME="$CONFIG_HOME" PATH="$(cd "$(dirname "$_DF_MF")" && pwd):$PATH" \
-    "$GUI_BIN" "${gui_args[@]}" >"$WORK/gui.log" 2>&1 &
-GUI_PID=$!
+XDG_CONFIG_HOME="$CONFIG_HOME" PATH="$(cd "$(dirname "$_DF_MF")" && pwd):$PATH" \
+    driver_start_gui "$WORK/gui.log" "$GUI_BIN" "${gui_args[@]}"
 
 # Ready = the shell dispatches commands (its listener is the last thing it
 # sets up), not merely the HTTP server answering.
@@ -245,10 +238,8 @@ if ! $ready; then
     tail -n 20 "$WORK/gui.log" >&2
     exit 2
 fi
-# The window the keyboard scenarios type into: the GUI's one visible window.
-GUI_WIN=""
-$KEYBOARD && GUI_WIN=$(xdotool search --onlyvisible --pid "$GUI_PID" 2>/dev/null | head -n 1)
-[ -n "$GUI_WIN" ] || KEYBOARD=false
+# What the keyboard scenarios type into (sets KEYBOARD).
+driver_attach
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -358,17 +349,12 @@ status_is() {
 command_ok() { assert_eq "$1" "0" "$LAST_RC"; }
 
 # needs_keyboard <scenario> — false, and a loud SKIP, when keys cannot be
-# pressed: no private X server or no xdotool (see the header).
+# pressed (the driver says what is missing). keys, typed: lib/gui-driver.sh.
 needs_keyboard() {
     $KEYBOARD && inspector_answers && return 0
-    printf 'SKIP %s: needs Xvfb and xdotool (keys are only pressed on a private display), and node and the WebKit inspector (to know when a key has acted)\n' "$1"
+    printf 'SKIP %s: needs %s\n' "$1" "$DRIVER_KEYS_NEED"
     return 1
 }
-
-# keys <key…> — presses keys (xdotool names: colon, Return, ctrl+p) in the
-# GUI's window. typed <text> — types text there.
-keys() { xdotool windowfocus --sync "$GUI_WIN" key --delay 30 "$@"; }
-typed() { xdotool windowfocus --sync "$GUI_WIN" type --delay 30 -- "$1"; }
 
 # needs_clicks <scenario> — false, and a loud SKIP, when nothing can click.
 CLICKS=""
@@ -382,15 +368,14 @@ inspector_answers() {
 }
 needs_clicks() {
     inspector_answers && return 0
-    printf 'SKIP %s: needs node and the WebKit inspector (clicks go through it)\n' "$1"
+    printf 'SKIP %s: needs %s\n' "$1" "$DRIVER_PAGE_NEED"
     return 1
 }
 
-# webview <action> <args…> — scripts/dev/lib/webview.mjs against this GUI.
-# click <selector> [<text> [<inner selector> [<inner text>]]] clicks the one
+# webview <action> <args…> — scripts/dev/lib/webview.mjs against this GUI
+# (lib/gui-driver.sh). click <selector> [<text> [<inner selector> [<inner text>]]] clicks the one
 # visible element so named, and fails, clicking nothing, unless exactly one
 # matches: wrapped in until_ok, it waits for the element to appear.
-webview() { node scripts/dev/lib/webview.mjs "127.0.0.1:$INSPECTOR_PORT" "$@"; }
 click() { webview click "$@" >/dev/null 2>&1; }
 # shows <selector> [<text>] — exactly one such element is visible.
 shows() { webview text "$@" >/dev/null 2>&1; }
@@ -1880,12 +1865,11 @@ scenario_context_menu() {
     local left top right bottom
     read -r left top right bottom < <(webview bounds span.name alpha.txt)
     local y=$(((top + bottom) / 2))
-    xdotool mousemove --window "$GUI_WIN" "$left" "$y" mousedown 1 \
-        mousemove --window "$GUI_WIN" "$((left + 200))" "$y" mouseup 1
+    drag "$left" "$y" "$((left + 200))" "$y"
 
     # The real right button on the selected text: Copy, and nothing else. This
     # goes through the real getComposedRanges, across the panel's shadow root.
-    xdotool mousemove --window "$GUI_WIN" "$((left + 10))" "$y" click 3
+    right_click_at "$((left + 10))" "$y"
     assert "context menu: selected text offers only Copy" until_ok 5 reads Copy .mf-menu
     keys Escape
 
@@ -2817,7 +2801,7 @@ scenario_order() {
         assert "order: Alt+Down moves the row under the cursor again" until_ok 10 pos_is "$b" 6
         assert "order: ...swapping with the last" until_ok 10 pos_is "$a" 5
     else
-        printf 'SKIP order: Alt+Down needs Xvfb and xdotool\n'
+        printf 'SKIP order: Alt+Down needs %s\n' "$DRIVER_KEYS_NEED"
     fi
 
     run metarecord-list:toggle order

@@ -3,11 +3,18 @@
 // reaches is clicked by selector, never by coordinates, so a change of style
 // cannot move a click.
 //
-// The GUI must run with WEBKIT_INSPECTOR_HTTP_SERVER=<host:port>; its page is
-// the inspector's first target (/socket/1/1/WebPage), whose protocol is
-// multiplexed: a command for the page goes through Target.sendMessageToTarget.
+// Two protocols, one per driver of scripts/dev/lib/gui-driver.sh:
 //
-// Usage: node webview.mjs <host:port> <action> <args…>
+// - webkit (Linux): the GUI runs with WEBKIT_INSPECTOR_HTTP_SERVER=<host:port>;
+//   its page is the inspector's first target (/socket/1/1/WebPage), whose
+//   protocol is multiplexed: a command for the page goes through
+//   Target.sendMessageToTarget.
+// - cdp (Windows): WebView2 runs with --remote-debugging-port=<port>; the page
+//   is the "page" target /json/list names, spoken to directly. It also
+//   presses keys and moves the mouse, as input events dispatched to the page
+//   (Input.dispatchKeyEvent, Input.dispatchMouseEvent): on Linux xdotool does.
+//
+// Usage: node webview.mjs [--protocol webkit|cdp] <host:port> <action> <args…>
 //   ready                                 the page answers
 //   click <selector> [<text> [<inner selector> [<inner text>]]]
 //       clicks the one visible element matching <selector> whose text
@@ -36,10 +43,24 @@
 //   no-field
 //       succeeds when no text field holds the keyboard focus, so a letter pressed
 //       now is a binding
+// cdp only:
+//   key <key…>              presses keys, named as xdotool names them (colon,
+//                           Return, ctrl+p, shift+Tab, alt+Down)
+//   type <text>             types the text, a key per character
+//   drag <x1> <y1> <x2> <y2>  the left button down at one point, up at the other
+//   right-click <x> <y>     the right button clicked at that point
 // Exit status: 0 done, 1 not exactly one element matches (nothing clicked),
 // 2 no page or a protocol error.
 
-const [address, action, ...args] = process.argv.slice(2);
+import { keyEvents, textEvents } from './cdp-keys.mjs';
+
+const argv = process.argv.slice(2);
+let protocol = 'webkit';
+if (argv[0] === '--protocol') {
+  protocol = argv[1];
+  argv.splice(0, 2);
+}
+const [address, action, ...args] = argv;
 const TIMEOUT_MS = 5000;
 
 // Runs in the page: `args` are this script's, passed as JSON.
@@ -122,43 +143,115 @@ function fail(code, message) {
   process.exit(code);
 }
 
-if (!['ready', 'no-field', 'click', 'bounds', 'contextmenu', 'text', 'zoom', 'scroll', 'focused', 'watch-size', 'sizes'].includes(action)) fail(2, `unknown action ${action}`);
-if (action !== 'ready' && action !== 'no-field' && !args[0]) fail(2, `${action} needs a selector`);
+const PAGE_ACTIONS = ['ready', 'no-field', 'click', 'bounds', 'contextmenu', 'text', 'zoom', 'scroll', 'focused', 'watch-size', 'sizes'];
+const INPUT_ACTIONS = ['key', 'type', 'drag', 'right-click'];
+
+if (!['webkit', 'cdp'].includes(protocol)) fail(2, `unknown protocol ${protocol}`);
+if (![...PAGE_ACTIONS, ...INPUT_ACTIONS].includes(action)) fail(2, `unknown action ${action}`);
+if (INPUT_ACTIONS.includes(action) && protocol !== 'cdp')
+  fail(2, `${action} is for the cdp protocol (on Linux, xdotool presses keys)`);
+if (!['ready', 'no-field'].includes(action) && !args[0]) fail(2, `${action} needs an argument`);
 
 const timer = setTimeout(() => fail(2, `no answer from the page within ${TIMEOUT_MS} ms`), TIMEOUT_MS);
-const socket = new WebSocket(`ws://${address}/socket/1/1/WebPage`);
-socket.onerror = () => fail(2, `no inspector at ${address}`);
-socket.onmessage = (event) => {
-  const message = JSON.parse(String(event.data));
-  if (message.method === 'Target.targetCreated' && message.params.targetInfo.type === 'page') {
-    const expression = `(${inPage.toString()})(${JSON.stringify(action)}, ${JSON.stringify(args)})`;
-    const command = {
-      id: 1,
-      method: 'Runtime.evaluate',
-      params: { expression, returnByValue: true },
+
+/** Opens the page, resolves with `send(method, params)` → the command's result. */
+async function connect() {
+  if (protocol === 'cdp') return connectCdp();
+  return connectWebkit();
+}
+
+function connectWebkit() {
+  return new Promise((resolve) => {
+    const socket = new WebSocket(`ws://${address}/socket/1/1/WebPage`);
+    const pending = new Map();
+    let next = 1;
+    socket.onerror = () => fail(2, `no inspector at ${address}`);
+    socket.onmessage = (event) => {
+      const message = JSON.parse(String(event.data));
+      if (message.method === 'Target.targetCreated' && message.params.targetInfo.type === 'page') {
+        const targetId = message.params.targetInfo.targetId;
+        resolve((method, params) => {
+          const id = next++;
+          socket.send(
+            JSON.stringify({
+              id,
+              method: 'Target.sendMessageToTarget',
+              params: { targetId, message: JSON.stringify({ id, method, params }) },
+            }),
+          );
+          return new Promise((done) => pending.set(id, done));
+        });
+      } else if (message.method === 'Target.dispatchMessageFromTarget') {
+        const reply = JSON.parse(message.params.message);
+        if (reply.error) fail(2, reply.error.message);
+        pending.get(reply.id)?.(reply.result);
+      } else if (message.error) {
+        fail(2, message.error.message);
+      }
     };
-    socket.send(
-      JSON.stringify({
-        id: 1,
-        method: 'Target.sendMessageToTarget',
-        params: {
-          targetId: message.params.targetInfo.targetId,
-          message: JSON.stringify(command),
-        },
-      }),
-    );
-  } else if (message.method === 'Target.dispatchMessageFromTarget') {
-    const reply = JSON.parse(message.params.message);
-    if (reply.id !== 1) return;
-    clearTimeout(timer);
-    if (reply.error) fail(2, reply.error.message);
-    const { result, wasThrown } = reply.result;
-    if (wasThrown) fail(2, `thrown in the page: ${result.description ?? JSON.stringify(result)}`);
-    if (result.value && typeof result.value === 'object' && 'miss' in result.value)
-      fail(1, result.value.miss);
-    process.stdout.write(`${result.value}\n`);
-    process.exit(0);
-  } else if (message.error) {
-    fail(2, message.error.message);
+  });
+}
+
+async function connectCdp() {
+  let targets;
+  try {
+    targets = await (await fetch(`http://${address}/json/list`)).json();
+  } catch {
+    fail(2, `no DevTools port at ${address}`);
   }
-};
+  // The GUI's page, not a DevTools window opened inside it.
+  const page = targets.find((t) => t.type === 'page' && !t.url.startsWith('devtools:'));
+  if (!page) fail(2, `no page among the DevTools targets at ${address}`);
+  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  const pending = new Map();
+  let next = 1;
+  socket.onerror = () => fail(2, `the page at ${address} refused the connection`);
+  socket.onmessage = (event) => {
+    const reply = JSON.parse(String(event.data));
+    if (reply.id === undefined) return;
+    if (reply.error) fail(2, reply.error.message);
+    pending.get(reply.id)?.(reply.result);
+  };
+  await new Promise((open) => (socket.onopen = open));
+  return (method, params) => {
+    const id = next++;
+    socket.send(JSON.stringify({ id, method, params }));
+    return new Promise((done) => pending.set(id, done));
+  };
+}
+
+function done(value) {
+  clearTimeout(timer);
+  process.stdout.write(`${value}\n`);
+  process.exit(0);
+}
+
+const send = await connect();
+
+if (action === 'key') {
+  for (const name of args) for (const event of keyEvents(name)) await send('Input.dispatchKeyEvent', event);
+  done('pressed');
+} else if (action === 'type') {
+  for (const event of textEvents(args[0])) await send('Input.dispatchKeyEvent', event);
+  done('typed');
+} else if (action === 'drag' || action === 'right-click') {
+  const [x1, y1, x2, y2] = args.map(Number);
+  const button = action === 'drag' ? 'left' : 'right';
+  const mouse = (type, x, y, extra = {}) =>
+    send('Input.dispatchMouseEvent', { type, x, y, button, clickCount: 1, ...extra });
+  await mouse('mouseMoved', x1, y1, { button: 'none', clickCount: 0 });
+  await mouse('mousePressed', x1, y1, { buttons: button === 'left' ? 1 : 2 });
+  if (action === 'drag') await mouse('mouseMoved', x2, y2, { buttons: 1 });
+  await mouse('mouseReleased', action === 'drag' ? x2 : x1, action === 'drag' ? y2 : y1, { buttons: 0 });
+  done(action === 'drag' ? 'dragged' : 'clicked');
+} else {
+  const expression = `(${inPage.toString()})(${JSON.stringify(action)}, ${JSON.stringify(args)})`;
+  const { result, wasThrown, exceptionDetails } = await send('Runtime.evaluate', {
+    expression,
+    returnByValue: true,
+  });
+  if (wasThrown || exceptionDetails)
+    fail(2, `thrown in the page: ${result.description ?? JSON.stringify(result)}`);
+  if (result.value && typeof result.value === 'object' && 'miss' in result.value) fail(1, result.value.miss);
+  done(result.value);
+}

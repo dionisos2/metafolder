@@ -83,7 +83,7 @@ adapted, not only compiled (`roadmap.org`). `.github/workflows/macos.yml` is the
 `scripts/dev/port-ci.sh windows` (or `macos`), run where `gh` is
 logged in (the host, not the container), starts a run of the pushed `main`, waits for it
 and brings its output into `target/<os>-ci/<run id>/` — the tests' totals and failures
-(`tests.log`, from `run-tests.sh`), the port's measures (`port-probe.txt`: a store's size on disk, new and holding 10000 files, and what a `stat`, the stat fields with the identity, and a reconcile cost a file — the `port_probe` example, which runs anywhere for a comparison), the disk used, the failed steps — with `latest`
+(`tests.log`, from `run-tests.sh`), the port's measures (`port-probe.txt`: a store's size on disk, new and holding 10000 files, and what a `stat`, the stat fields with the identity, and a reconcile cost a file — the `port_probe` example, which runs anywhere for a comparison), on Windows the logon task of `make install` tried for real (`logon-task.txt`, [[Installing on Windows]]) and the GUI's end-to-end scenarios through the Windows driver (`gui-e2e.txt`, with the GUI's and the daemon's logs; [[Testing the GUI end to end]]), the disk used, the failed steps — with `latest`
 pointing at it; `--last` fetches the newest run without starting one. Each runner has
 14 GB of disk: the build keeps no incremental state nor debug info.
 

@@ -76,6 +76,30 @@ jobs:
           cargo build --release -p metafolder-daemon 2>&1 | tail -n 3
           scripts/dev/windows-install-live-test.sh 2>&1 | tee ci-out/logon-task.txt
           exit "${PIPESTATUS[0]}"
+      # The GUI's end-to-end scenarios, through the Windows driver of
+      # scripts/dev/lib/gui-driver.sh (WebView2's DevTools protocol; doc
+      # "Testing the GUI end to end"). What fails is what to adapt: kept in
+      # ci-out for port-ci.sh. The scenarios call python3, which the runner
+      # names python.
+      - name: gui e2e
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p ci-out
+          py=$(command -v python) && cp "$py" "$(dirname "$py")/python3.exe"
+          {
+            npm --prefix crates/gui/frontend run build
+            cargo build -p metafolder-daemon -p metafolder-cli -p metafolder-gui
+            cargo build -p metafolder-core --features sync-config --bin metafolder-sync-config
+            scripts/dev/doc build
+            target/debug/metafolder-sync-config --source .
+          } 2>&1 | tail -n 20
+          scripts/dev/gui-e2e.sh --keep-logs 2>&1 | tee ci-out/gui-e2e.txt
+          status=${PIPESTATUS[0]}
+          # The GUI's and the daemon's logs, when the run kept them.
+          kept=$(sed -n 's/^logs kept in //p' ci-out/gui-e2e.txt | tail -n 1)
+          [ -n "$kept" ] && cp "$kept"/*.log ci-out/ 2>/dev/null
+          exit "$status"
       # What the build took, to keep an eye on the 14 GB.
       - name: disk used
         if: always()

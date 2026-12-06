@@ -89,20 +89,14 @@ Next, in this order (agreed with the user, 5 December 2026):
    =windows-install-live-test.sh= (=logon-task.txt=): to be seen there,
    then on a real desktop session. The release archive's =install.sh= is
    still Linux's.
-2. *=gui-e2e.sh= behind a small platform interface* (asked by the user): the
-   scenarios stay the same on every platform; only the driver is rewritten.
-   It is mostly there already — the scenarios call a dozen helpers (=keys=,
-   =typed=, =click=, =shows=, =reads=, =focused=…) and =mf gui command=, never
-   =xdotool= or the inspector directly. To do: move those helpers and the
-   GUI's start (private display, inspector port) to
-   =scripts/dev/lib/gui-driver.sh=, the Linux driver being today's (Xvfb,
-   xdotool, WebKit's inspector through =webview.mjs=), the Windows one
-   WebView2's DevTools protocol, which both types real keys and clicks or
-   reads the page; the GUI opens that port in a test run only (it refuses
-   today the WebView2 arguments that weaken its sandbox). Run on the Windows
-   CI runner, whose desktop session is to be checked first. The bench could
-   take the same treatment (CPU load, memory, dropping the page cache), at a
-   lower priority: it measures the development machine.
+2. *=gui-e2e.sh= behind a small platform interface*: built (doc "Testing
+   the GUI end to end", "One driver per platform") — =scripts/dev/lib/gui-driver.sh=,
+   the Linux driver today's, the Windows one WebView2's DevTools protocol
+   (keys and the mouse as events dispatched to the page), tested against a
+   fake endpoint here; the Windows CI runs the whole suite (=gui-e2e.txt=):
+   to be seen there — its desktop session, then the scenarios that fail. The
+   bench could take the same treatment (CPU load, memory, dropping the page
+   cache), at a lower priority: it measures the development machine.
 
 Testing needs Windows: =.github/workflows/windows.yml= runs the workspace's
 tests on a =windows-latest= runner, run by hand (agreed 2 December 2026:

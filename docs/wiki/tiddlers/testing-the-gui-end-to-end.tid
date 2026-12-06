@@ -94,6 +94,34 @@ reaches runs shell commands: a throwaway daemon, but a run belongs on a machine 
 other users are trusted. Without `node`, or when the inspector does not answer, the
 clicking scenarios (`tab-close`, `pick-button`, `suggested-key`, `context-menu`, `open-tree-node`) are a loud `SKIP`.
 
+!! One driver per platform
+
+All of the above — the private display, `xdotool`, WebKit's inspector — is the
+''Linux driver'' of `scripts/dev/lib/gui-driver.sh`. The scenarios call only what
+that file defines, and so are the same on every platform: `keys`, `typed`,
+`drag <x1> <y1> <x2> <y2>`, `right_click_at <x> <y>` (page coordinates, as
+`webview bounds` gives them) and `webview <action>`, besides `mf gui`. The driver
+also starts the GUI with its page reachable (`driver_start_gui`), finds what keys go
+to (`driver_attach`, which sets `KEYBOARD`) and says what a `SKIP` lacks. It is chosen
+by `uname`, or by `GUI_E2E_DRIVER=linux|windows`.
+
+The ''Windows driver'' does everything through WebView2's DevTools protocol: the GUI
+runs with `--remote-debugging-port` in `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` (a port
+of the run's own; the GUI refuses only the switches that drop the sandbox) and a
+WebView2 profile of the run's own (`WEBVIEW2_USER_DATA_FOLDER`). `webview.mjs
+--protocol cdp` reads the page the same way, the expression evaluated being the same
+function, and also presses keys and moves the mouse as input events dispatched to the
+page (`Input.dispatchKeyEvent`, `Input.dispatchMouseEvent`) — never the system's, so
+they reach nothing else even on the user's desktop, where the window shows: there is
+no private display. The scenarios name keys as `xdotool` does, and
+`scripts/dev/lib/cdp-keys.mjs` turns those names into what a US keyboard would give;
+an unknown name is an error, never a key dropped.
+
+The Windows driver is tested here against a fake DevTools endpoint
+(`scripts/dev/test-webview.sh`), and for real by the Windows CI, which runs the
+whole suite there (`gui-e2e.txt`, [[Platform]]): what fails there is what is left to
+adapt.
+
 !! Its own configuration
 
 The GUI reads a private copy of the installed configuration (`XDG_CONFIG_HOME` under
@@ -148,10 +176,10 @@ then `status_is <name> <kind> <glob>`, `command_ok`, or the `assert_*` of
 selection (through the `viewer` panel); `show_panel <slot> <type> <command>` shows a
 panel and waits until one of its commands answers. A keyboard scenario starts with
 `needs_keyboard <name> || return 0`, then presses keys with `keys` (`xdotool` names:
-`colon`, `Return`, `ctrl+p`) and types text with `typed`, once the field is known to have the focus (see Keys pressed). A clicking one starts with
+`colon`, `Return`, `ctrl+p`; on Windows, a name `cdp-keys.mjs` lacks is added there) and types text with `typed`, once the field is known to have the focus (see Keys pressed). A clicking one starts with
 `needs_clicks <name> || return 0` and clicks with `until_ok 10 click …`;
 `shows <selector> <text>` is true when exactly one such element is visible, `webview text …`
-prints it. Add the name to the default
+prints it. Never call `xdotool`, `node` or a platform's tool directly: what the driver lacks goes into both drivers. Add the name to the default
 list at the top.
 
 Name the target of a command that acts on the selection, even when the default would
