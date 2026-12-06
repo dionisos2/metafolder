@@ -113,13 +113,3 @@ where the filesystem ignores it (doc "Unicode normalisation of names"): the
 probe and the lookups are tested here by a hard link, to be seen on APFS.
 =.github/workflows/macos.yml= runs the tests on a =macos-latest= runner, by
 hand as the Windows one (=scripts/dev/port-ci.sh macos=): never run yet.
-
-* Storage: what is left after the dense id work
-The invariant "a record keeps its dense id between two reindexes" is built (doc
-"Deleting a metarecord in the store"). What is left:
-
-- The bench's history is stale: =2c8bb168= measured on 23 November 2026 is 4 to 12 times slower
-  than its own baseline of 9 November on every =query.*= scenario (=query.count=
-  0.77 ms against 0.14), so the bench's verdicts against it mean nothing until a
-  new baseline is recorded on a neutral machine (doc "The timed regression
-  suite"; ask before).
