@@ -2080,3 +2080,111 @@ async fn test_trash_delete_refuses_when_a_tree_child_would_dangle() {
         request(&app, "POST", &trash_uri(&repo), Some(json!({"uuids": [parent_uuid]}))).await;
     assert_eq!(status, StatusCode::CONFLICT, "a tree child must hold its parent back: {body}");
 }
+
+// ── Moving out: deleting metarecords another repository now holds ───────────
+
+fn move_out_uri(repo: &str) -> String {
+    format!("/repos/{repo}/metarecords/move-out")
+}
+
+#[tokio::test]
+async fn test_move_out_deletes_in_one_ordinary_write() {
+    // A move is not a trashing: the records live on in the other repository,
+    // so nothing stamps them `trash` (doc "Moving records to another repository").
+    let (app, repo, _root) = app_with_repo("move_out_write").await;
+    let mut uuids = Vec::new();
+    for i in 0..2 {
+        let m = create_metarecord(
+            &app,
+            &repo,
+            json!([{"name": "tag", "value": {"type": "string", "value": format!("t{i}")}}]),
+        )
+        .await;
+        uuids.push(m["uuid"].as_str().unwrap().to_string());
+    }
+    let before = revision_count(&app, &repo).await;
+
+    let (status, body) =
+        request(&app, "POST", &move_out_uri(&repo), Some(json!({"uuids": uuids}))).await;
+    assert_eq!(status, StatusCode::OK, "move-out failed: {body}");
+    assert_eq!(body["deleted"], 2);
+    assert_eq!(revision_count(&app, &repo).await, before + 1, "one write for the whole set");
+    assert_eq!(newest_revision_origin(&app, &repo).await, Value::Null);
+    for u in &uuids {
+        let (status, _) =
+            request(&app, "GET", &format!("/repos/{repo}/metarecords/{u}"), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+}
+
+#[tokio::test]
+async fn test_move_out_refuses_a_reference_from_outside_the_set_unless_forced() {
+    let (app, repo, _root) = app_with_repo("move_out_refs").await;
+    let target = create_metarecord(&app, &repo, json!([])).await;
+    let target_uuid = target["uuid"].as_str().unwrap().to_string();
+    let referrer = create_metarecord(
+        &app,
+        &repo,
+        json!([{"name": "see_also", "value": {"type": "ref", "value": target_uuid}}]),
+    )
+    .await;
+    let referrer_uuid = referrer["uuid"].as_str().unwrap();
+
+    let (status, body) =
+        request(&app, "POST", &move_out_uri(&repo), Some(json!({"uuids": [target_uuid]}))).await;
+    assert_eq!(status, StatusCode::CONFLICT, "a referenced metarecord must be refused: {body}");
+    assert!(body["error"].as_str().unwrap().contains(referrer_uuid), "names it: {body}");
+    let (status, _) =
+        request(&app, "GET", &format!("/repos/{repo}/metarecords/{target_uuid}"), None).await;
+    assert_eq!(status, StatusCode::OK, "nothing is written on a refusal");
+
+    let (status, body) = request(
+        &app,
+        "POST",
+        &move_out_uri(&repo),
+        Some(json!({"uuids": [target_uuid], "force": true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "force must override the refusal: {body}");
+    assert_eq!(body["deleted"], 1);
+}
+
+#[tokio::test]
+async fn test_move_out_check_lists_every_referrer_and_writes_nothing() {
+    // The move checks everything before touching anything: `check` answers
+    // the referrers, all of them, without deleting.
+    let (app, repo, _root) = app_with_repo("move_out_check").await;
+    let target = create_metarecord(&app, &repo, json!([])).await;
+    let target_uuid = target["uuid"].as_str().unwrap().to_string();
+    let mut referrers = Vec::new();
+    for _ in 0..12 {
+        let r = create_metarecord(
+            &app,
+            &repo,
+            json!([{"name": "see_also", "value": {"type": "ref", "value": target_uuid}}]),
+        )
+        .await;
+        referrers.push(r["uuid"].as_str().unwrap().to_string());
+    }
+    let before = revision_count(&app, &repo).await;
+
+    let (status, body) = request(
+        &app,
+        "POST",
+        &move_out_uri(&repo),
+        Some(json!({"uuids": [target_uuid], "check": true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "a check is no refusal: {body}");
+    assert_eq!(body["deleted"], 0);
+    let mut got: Vec<String> = body["referrers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
+    got.sort();
+    referrers.sort();
+    assert_eq!(got, referrers, "every referrer, not the first ten");
+    assert_eq!(revision_count(&app, &repo).await, before, "a check writes nothing");
+}

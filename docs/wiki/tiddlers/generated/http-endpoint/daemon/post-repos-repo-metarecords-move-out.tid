@@ -1,0 +1,9 @@
+title: $:/mf/gen/HTTP endpoint/POST /repos/:repo/metarecords/move-out
+catalog: HTTP endpoint
+target: POST /repos/:repo/metarecords/move-out
+summary: Served by the daemon.
+
+!! Reference
+
+|!Server |daemon |
+|!Handler |``move_out_endpoint`` |

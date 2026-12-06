@@ -73,6 +73,7 @@ pub fn build(state: Arc<AppState>) -> Router {
         .route("/repos/{repo}/metarecords", post(create_record_endpoint))
         .route("/repos/{repo}/metarecords/bulk", post(bulk_create_endpoint))
         .route("/repos/{repo}/metarecords/trash", post(trash_delete_endpoint))
+        .route("/repos/{repo}/metarecords/move-out", post(move_out_endpoint))
         .route(
             "/repos/{repo}/metarecords/{uuid}",
             get(get_record_endpoint).put(put_metarecord).delete(delete_record_endpoint),

@@ -1,0 +1,22 @@
+title: POST /repos/:repo/metarecords/move-out
+tags: [[HTTP endpoint]]
+kind: reference
+audience: dev
+summary: Delete the metarecords a move took to another repository, in one ordinary write, refusing inbound references as a trashing does; check lists them without writing.
+
+```
+POST /repos/:repo/metarecords/move-out
+{"uuids": ["<hex>", ...], "force": false, "check": false}
+→ {"deleted": N}                                 (check: {"deleted": 0, "referrers": [...]})
+```
+
+The twin of [[POST /repos/:repo/metarecords/trash]]: the same deletion in one write,
+each metarecord leaving its duplicate group first, the same refusal — `409` naming
+up to ten referrers when a metarecord outside the set references one inside it,
+unless `force` —, and the repository root refused. Its write carries no origin: the
+records are not in a trash-bin, another repository holds them now
+([[Moving records to another repository]]). Like the trash's, the origin is fixed by the
+route, never by a parameter.
+
+`check: true` answers ''every'' referrer and writes nothing: the move's check, made
+before anything is touched, which has to name all the records it stops.

@@ -798,6 +798,15 @@ impl<'c> Writer<'c> {
         self.field_types.clear();
     }
 
+    /// Ends a dry run: makes the value type check a commit of a write with
+    /// deferred checks makes, then drops the write, which rolls it back. The
+    /// forest checks are skipped: a dry run sent in chunks names parents that
+    /// an earlier, rolled-back chunk made, or that the real run will
+    /// (doc "Moving records to another repository").
+    pub fn check_and_discard(self) -> Result<()> {
+        self.check_deferred_types()
+    }
+
     /// Declares that the operations recorded from now on undo `op_id`, which
     /// each of them records as its `reverts_op_id` (doc "Revert").
     /// A revert sets it around each operation it walks; `None` restores the

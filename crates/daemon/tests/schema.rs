@@ -985,6 +985,89 @@ async fn test_bulk_create_violation_rolls_the_whole_batch_back() {
     }
 }
 
+/// A dry run validates a batch as the write would, then rolls it back: what a
+/// move checks against the target's schema before touching anything
+/// (doc "Moving records to another repository").
+#[tokio::test]
+async fn test_a_dry_run_bulk_create_checks_the_schema_and_writes_nothing() {
+    let (app, repo, _root) = setup_with_schema("bulk_dry_run", film_schema()).await;
+    let film = |uuid: &str, ratings: &[i64]| {
+        let mut fields = vec![
+            json!({"name": "mf_schema", "value": {"type": "string", "value": "film"}}),
+            json!({"name": "name", "value": {"type": "string", "value": "Alien"}}),
+        ];
+        for r in ratings {
+            fields.push(json!({"name": "rating", "value": {"type": "int", "value": r}}));
+        }
+        json!({"uuid": uuid, "fields": fields})
+    };
+    let good = uuid::Uuid::new_v4().as_simple().to_string();
+    let bad = uuid::Uuid::new_v4().as_simple().to_string();
+    let uri = format!("/repos/{repo}/metarecords/bulk");
+
+    let (status, body) = request(
+        &app,
+        "POST",
+        &uri,
+        Some(json!({"dry_run": true, "metarecords": [film(&good, &[5]), film(&bad, &[4, 2])]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a violation is refused: {body}");
+    assert_eq!(body["violations"][0]["metarecord_uuid"], bad);
+
+    let (status, body) = request(
+        &app,
+        "POST",
+        &uri,
+        Some(json!({"dry_run": true, "metarecords": [film(&good, &[5])]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "a valid batch passes: {body}");
+    assert_eq!(body["created"], 1);
+    assert_eq!(body["dry_run"], true);
+    let (status, _) =
+        request(&app, "GET", &format!("/repos/{repo}/metarecords/{good}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "a dry run writes nothing");
+}
+
+/// A dry run is sent in chunks, each rolled back before the next: a position
+/// whose parent is in an earlier chunk, or made only by the real run, must not
+/// refuse it. The value types still have to agree with the repository's.
+#[tokio::test]
+async fn test_a_dry_run_bulk_create_skips_the_forest_but_not_the_value_types() {
+    let (app, repo, _root) = setup_with_schema("bulk_dry_forest", film_schema()).await;
+    let uri = format!("/repos/{repo}/metarecords/bulk");
+    let absent = uuid::Uuid::new_v4().as_simple().to_string();
+    let placed = json!({"fields": [
+        {"name": "category", "value": {"type": "tree_ref", "value": {"parent": absent, "name": "jazz"}}}
+    ]});
+    let (status, body) = request(
+        &app,
+        "POST",
+        &uri,
+        Some(json!({"dry_run": true, "metarecords": [placed.clone()]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "an absent parent passes a dry run: {body}");
+    let (status, _) = request(&app, "POST", &uri, Some(json!({"metarecords": [placed]}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "but not a real write");
+
+    let (status, _) =
+        create(&app, &repo, json!([{"name": "note", "value": {"type": "string", "value": "x"}}]))
+            .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = request(
+        &app,
+        "POST",
+        &uri,
+        Some(json!({"dry_run": true, "metarecords": [
+            {"fields": [{"name": "note", "value": {"type": "int", "value": 3}}]}
+        ]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a second value type is refused: {body}");
+}
+
 #[tokio::test]
 async fn test_the_shipped_schema_places_a_tag_under_several_parents() {
     // The shipped default (seeded into every new repository) declares a tag's

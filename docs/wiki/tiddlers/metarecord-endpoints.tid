@@ -47,7 +47,7 @@ may differ from one read to the next: a client that shows them sorts them.
 !! Bulk create
 
 ```
-{"metarecords": [{"uuid"?: "<32hex>", "fields": […]}, …], "force": false, "skip_existing": false}
+{"metarecords": [{"uuid"?: "<32hex>", "fields": […]}, …], "force": false, "skip_existing": false, "dry_run": false}
 → {"created": N, "skipped": M, "uuids": […]}
 ```
 
@@ -64,6 +64,13 @@ parent first. At most 1000 metarecords per call (`400` naming the limit, before 
 work); the body is capped at 2 MiB on its own, so fat metarecords page sooner.
 Nothing carries a version: a metarecord recreated with its fields gets its old
 version back ([[Metarecord version]]).
+
+`dry_run` validates the batch as the write would — reserved fields, the schema
+(including the required fields it would complete), one value type per field name —
+and then rolls it back, answering what it would have created with `"dry_run": true`.
+The forest is not checked: a dry run sent in chunks names parents made by an earlier
+chunk, rolled back since, or by the real write to come. It is how a move checks the
+target's schema before touching anything ([[Moving records to another repository]]).
 
 !! The field catalogue
 

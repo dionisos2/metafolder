@@ -31,6 +31,18 @@ pub(super) struct TrashDeleteBody {
     force: bool,
 }
 
+#[derive(Deserialize)]
+pub(super) struct MoveOutBody {
+    uuids: Vec<String>,
+    /// Delete even when something outside the set still references one of them.
+    #[serde(default)]
+    force: bool,
+    /// Answer every referrer and write nothing: the move's check, made before
+    /// anything is touched.
+    #[serde(default)]
+    check: bool,
+}
+
 /// The metarecords, outside `targets`, that hold a reference to one of them.
 ///
 /// Served from the index's reverse maps: the repository's reference-typed field
@@ -110,48 +122,92 @@ pub(super) async fn trash_delete_endpoint(
     let repo_uuid = parse_uuid(&repo)?;
     let uuids: Vec<Uuid> =
         body.uuids.iter().map(|u| parse_uuid(u)).collect::<Result<_, ApiError>>()?;
-
+    let force = body.force;
     with_repo(&state, repo_uuid, move |repo_state| {
-        repo_state.ensure_writable()?;
-        let mut conn = slowlog::timed("wait:conn", || repo_state.conn.lock_recover());
-
-        if !body.force {
-            let cache = repo_state.tree();
-            let referrers = inbound_referrers(&conn, &cache, &uuids)?;
-            if !referrers.is_empty() {
-                let named: Vec<String> =
-                    referrers.iter().take(10).map(|u| u.as_simple().to_string()).collect();
-                return Err(ApiError::conflict(format!(
-                    "{} metarecord(s) outside the set still reference it: {} — \
-                     use force to trash it anyway",
-                    referrers.len(),
-                    named.join(", ")
-                )));
-            }
-        }
-
-        let mut writer = repo_state.writer(&mut conn, request_context())?;
-        writer.set_origin(crate::log::ORIGIN_TRASH)?;
-        let _phase = slowlog::phase("write.trash_delete");
-        let ids = writer.dense_ids_existing(&uuids)?;
-        // Every way of ceasing to be a live duplicate goes through
-        // `leave_group`, so a group never outlives its members (doc
-        // "Duplicates"): only the records that hold a link to one need it, and
-        // which they are is one question to the field's holders.
-        let leaving =
-            writer.uuids_of(&writer.holders_among(crate::duplicates::GROUP_FIELD, &ids)?)?;
-        for uuid in leaving {
-            crate::duplicates::leave_group(&mut writer, crate::log::OpType::SetField, uuid)?;
-        }
-        // The rest is one deletion (doc "Mass operations in the log").
-        writer.mass_delete_ids(&ids)?;
-        let effects = writer.effects();
-        slowlog::timed("commit", || writer.commit())?;
-        repo_state.settle(&conn, &effects)?;
-        slowlog::note("deleted", uuids.len().to_string());
-        Ok(Json(json!({ "deleted": uuids.len() })))
+        delete_set(repo_state, &uuids, force, Some(crate::log::ORIGIN_TRASH), "trash it")
     })
     .await
+}
+
+/// `POST /repos/:repo/metarecords/move-out`: deletes metarecords another
+/// repository now holds, in one ordinary write (doc "POST
+/// /repos/:repo/metarecords/move-out").
+///
+/// The trash endpoint's twin, refusing the same inbound references, but its
+/// write carries no origin: the records are not in a trash-bin, they live on in
+/// the repository they were moved to (doc "Moving records to another
+/// repository"). With `check`, it answers every referrer and writes nothing.
+pub(super) async fn move_out_endpoint(
+    State(state): State<Arc<AppState>>,
+    Path(repo): Path<String>,
+    payload: Result<Json<MoveOutBody>, JsonRejection>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let Json(body) = payload?;
+    let repo_uuid = parse_uuid(&repo)?;
+    let uuids: Vec<Uuid> =
+        body.uuids.iter().map(|u| parse_uuid(u)).collect::<Result<_, ApiError>>()?;
+    let (force, check) = (body.force, body.check);
+    with_repo(&state, repo_uuid, move |repo_state| {
+        if check {
+            let conn = slowlog::timed("wait:conn", || repo_state.conn.lock_recover());
+            let referrers = inbound_referrers(&conn, &repo_state.tree(), &uuids)?;
+            let named: Vec<String> = referrers.iter().map(|u| u.as_simple().to_string()).collect();
+            return Ok(Json(json!({ "deleted": 0, "referrers": named })));
+        }
+        delete_set(repo_state, &uuids, force, None, "move it")
+    })
+    .await
+}
+
+/// Deletes `uuids` in one write stamped `origin`, refusing — unless `force` —
+/// when a metarecord outside the set still references one of them. `verb` says,
+/// in the refusal, what `force` would do anyway.
+fn delete_set(
+    repo_state: &RepoState,
+    uuids: &[Uuid],
+    force: bool,
+    origin: Option<&str>,
+    verb: &str,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    repo_state.ensure_writable()?;
+    let mut conn = slowlog::timed("wait:conn", || repo_state.conn.lock_recover());
+
+    if !force {
+        let cache = repo_state.tree();
+        let referrers = inbound_referrers(&conn, &cache, uuids)?;
+        if !referrers.is_empty() {
+            let named: Vec<String> =
+                referrers.iter().take(10).map(|u| u.as_simple().to_string()).collect();
+            return Err(ApiError::conflict(format!(
+                "{} metarecord(s) outside the set still reference it: {} — \
+                 use force to {verb} anyway",
+                referrers.len(),
+                named.join(", ")
+            )));
+        }
+    }
+
+    let mut writer = repo_state.writer(&mut conn, request_context())?;
+    if let Some(origin) = origin {
+        writer.set_origin(origin)?;
+    }
+    let _phase = slowlog::phase("write.delete_set");
+    let ids = writer.dense_ids_existing(uuids)?;
+    // Every way of ceasing to be a live duplicate goes through
+    // `leave_group`, so a group never outlives its members (doc
+    // "Duplicates"): only the records that hold a link to one need it, and
+    // which they are is one question to the field's holders.
+    let leaving = writer.uuids_of(&writer.holders_among(crate::duplicates::GROUP_FIELD, &ids)?)?;
+    for uuid in leaving {
+        crate::duplicates::leave_group(&mut writer, crate::log::OpType::SetField, uuid)?;
+    }
+    // The rest is one deletion (doc "Mass operations in the log").
+    writer.mass_delete_ids(&ids)?;
+    let effects = writer.effects();
+    slowlog::timed("commit", || writer.commit())?;
+    repo_state.settle(&conn, &effects)?;
+    slowlog::note("deleted", uuids.len().to_string());
+    Ok(Json(json!({ "deleted": uuids.len() })))
 }
 
 /// The most metarecords one bulk create may carry. A cap in the shape of
@@ -180,6 +236,10 @@ pub(super) struct BulkCreateBody {
     /// node already, and what sync's bare-record creation does by hand today.
     #[serde(default)]
     skip_existing: bool,
+    /// Validate the batch as the write would — the schema, the value types —
+    /// then roll it back, the forest unchecked (doc "Metarecord endpoints").
+    #[serde(default)]
+    dry_run: bool,
 }
 
 /// `POST /repos/:repo/metarecords/bulk`: creates many metarecords, each at its
@@ -224,6 +284,9 @@ pub(super) async fn bulk_create_endpoint(
         }
         let mut conn = slowlog::timed("wait:conn", || repo_state.conn.lock_recover());
         let mut writer = repo_state.writer(&mut conn, request_context())?;
+        if body.dry_run {
+            writer.defer_type_checks();
+        }
         let writing = slowlog::phase("write.bulk_create");
         let mut created = 0usize;
         let mut skipped = 0usize;
@@ -254,6 +317,12 @@ pub(super) async fn bulk_create_endpoint(
             uuids.push(made.uuid.as_simple().to_string());
         }
         drop(writing);
+        if body.dry_run {
+            writer.check_and_discard()?;
+            return Ok(Json(json!({
+                "created": created, "skipped": skipped, "uuids": uuids, "dry_run": true
+            })));
+        }
         let effects = writer.effects();
         slowlog::timed("commit", || writer.commit())?;
         repo_state.settle(&conn, &effects)?;
