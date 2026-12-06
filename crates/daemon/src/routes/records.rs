@@ -237,7 +237,8 @@ pub(super) struct BulkCreateBody {
     #[serde(default)]
     skip_existing: bool,
     /// Validate the batch as the write would — the schema, the value types —
-    /// then roll it back, the forest unchecked (doc "Metarecord endpoints").
+    /// then roll it back, the forest unchecked, answering every schema
+    /// violation rather than refusing at the first (doc "Metarecord endpoints").
     #[serde(default)]
     dry_run: bool,
 }
@@ -291,6 +292,8 @@ pub(super) async fn bulk_create_endpoint(
         let mut created = 0usize;
         let mut skipped = 0usize;
         let mut uuids: Vec<String> = Vec::with_capacity(body.metarecords.len());
+        // A dry run answers every schema violation instead of the first.
+        let mut violations: Vec<serde_json::Value> = Vec::new();
         for (record, supplied) in body.metarecords.into_iter().zip(supplied) {
             let mut touched: Vec<String> = record.fields.iter().map(|f| f.name.clone()).collect();
             let made = match supplied {
@@ -310,9 +313,18 @@ pub(super) async fn bulk_create_endpoint(
                 None => writer.create_metarecord(record.fields)?,
             };
             complete_created(repo_state, &mut writer, made.uuid, &mut touched)?;
-            slowlog::timed("validate.schema", || {
-                validate_schema(repo_state, writer.store(), made.uuid, &touched)
-            })?;
+            if body.dry_run {
+                violations.extend(schema_violations(
+                    repo_state,
+                    writer.store(),
+                    made.uuid,
+                    &touched,
+                )?);
+            } else {
+                slowlog::timed("validate.schema", || {
+                    validate_schema(repo_state, writer.store(), made.uuid, &touched)
+                })?;
+            }
             created += 1;
             uuids.push(made.uuid.as_simple().to_string());
         }
@@ -320,7 +332,8 @@ pub(super) async fn bulk_create_endpoint(
         if body.dry_run {
             writer.check_and_discard()?;
             return Ok(Json(json!({
-                "created": created, "skipped": skipped, "uuids": uuids, "dry_run": true
+                "created": created, "skipped": skipped, "uuids": uuids, "dry_run": true,
+                "violations": violations
             })));
         }
         let effects = writer.effects();

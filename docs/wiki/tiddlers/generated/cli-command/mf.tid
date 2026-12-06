@@ -23,6 +23,7 @@ Commands:
   mount       Mount points: list the repository's removable volumes, or forget one
   watch       Watcher ingestion: show, pause or resume the recording of filesystem events, and check whether a path is watched
   metarecord  Metarecord operations: `mf metarecord [selector] <verb>`
+  move        Move the records a query selects, and their files, to another repository loaded in the same daemon
   field       Field operations: list the repo's field names
   retype      Convert a field's value type repository-wide, to any value type
   reconcile   Reconcile the database with the filesystem

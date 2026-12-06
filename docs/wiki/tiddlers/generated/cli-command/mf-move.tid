@@ -1,0 +1,37 @@
+title: $:/mf/gen/CLI command/mf move
+catalog: CLI command
+target: mf move
+summary: Move the records a query selects, and their files, to another repository loaded in the same daemon
+
+!! Reference
+
+```
+Move the records a query selects, and their files, to another repository loaded in the same daemon
+
+Each record keeps its uuid and its fields; references are translated to the target's records by their paths. Everything is checked before anything is touched, then each item moves whole: its records are on one side or the other, never both. Undo a move by moving back.
+
+Usage: mf move [OPTIONS] --to <REPO> <QUERY>
+
+Arguments:
+  <QUERY>
+          DSL query selecting what moves
+
+Options:
+      --to <REPO>
+          The target repository, by name or uuid
+
+      --path <DIR>
+          Land every matched item in this directory of the target, under its own name (default: keep the paths relative to the root)
+
+      --force
+          Move even when a record staying behind references a moved one
+
+      --unlink
+          Delete the moved records' sync links with other repositories
+
+  -s, --simplified
+          Treat the query as simplified-language text and expand it first
+
+  -h, --help
+          Print help (see a summary with '-h')
+```

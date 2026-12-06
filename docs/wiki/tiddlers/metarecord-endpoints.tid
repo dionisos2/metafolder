@@ -67,7 +67,9 @@ version back ([[Metarecord version]]).
 
 `dry_run` validates the batch as the write would — reserved fields, the schema
 (including the required fields it would complete), one value type per field name —
-and then rolls it back, answering what it would have created with `"dry_run": true`.
+and then rolls it back, answering what it would have created with `"dry_run": true`
+and ''every'' schema violation of the batch in `violations` (empty when it would
+pass) instead of refusing at the first; any other refusal is the write's.
 The forest is not checked: a dry run sent in chunks names parents made by an earlier
 chunk, rolled back since, or by the real write to come. It is how a move checks the
 target's schema before touching anything ([[Moving records to another repository]]).

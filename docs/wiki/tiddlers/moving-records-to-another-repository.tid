@@ -1,8 +1,7 @@
 title: Moving records to another repository
 tags: [[Data model]]
 kind: reference
-status: proposed
-aliases: move transfer mf-move
+aliases: move transfer
 summary: mf move carries metarecords and their files from one repository to another loaded in the same daemon — checked whole first, then moved item by item, each record wholly on one side.
 
 A metarecord belongs to one repository ([[Repository]]), and a file moved by hand
@@ -45,7 +44,7 @@ Nothing is touched before every check has passed, and the first refusal lists
 * ''B's schema.'' Each record, as it would be written in B, is validated against B's schema by a write that is rolled back ([[Schema]]). The schemas need not be identical, unlike sync's ([[Why schemas must be identical]]): a move is done once, there is nothing to keep in step afterwards. Nothing is translated either: what B refuses is fixed in A, or in B's schema, before trying again.
 * ''References from the moved records'' — see below.
 * ''References to them.'' A record staying in A that points at a moved one would be left dangling: the move is refused, naming the referrers, as a trashing is ([[What trashing does]]). `--force` moves anyway and leaves those references dangling; the GUI has no such option. Inbound `externalref` and `refbase` values are not detected, as for the trash.
-* ''Sync links.'' A moved record linked to a record of a third repository C would be gone from A at the next sync of A and C, and deletion propagation would delete its counterpart in C ([[Deletion propagation]]). The move is refused, naming the pair and the record; `--unlink` deletes those links first, leaving C's record alone and independent. A record linked to a record of B itself is always refused: it would land on its own counterpart, which is sync's business. Only the pairs whose two repositories are loaded are seen.
+* ''Sync links.'' A moved record linked to a record of a third repository C would be gone from A at the next sync of A and C, and deletion propagation would delete its counterpart in C ([[Deletion propagation]]). The move is refused, naming the pair and the record; `--unlink` deletes those links first, leaving C's record alone and independent. A record linked to a record of B itself is always refused: it would land on its own counterpart, which is sync's business. Only the pairs whose two repositories are loaded are seen; one the daemon cannot serve at the moment — out of service, its root gone — counts as not loaded.
 
 !! References from the moved records
 
@@ -60,20 +59,27 @@ A, the value is translated as sync translates it ([[Ref translation during sync]
 
 !! How it runs
 
-After the checks, ''item by item'' — an item being a record the query matched,
-with its subtree when it is a directory:
+After the checks, the tags and directories B lacks are made, the sync links
+`--unlink` names deleted, then the move goes ''item by item'' — an item being a
+record the query matched, with its subtree when it is a directory:
 
-# the records are created in B, at their uuids, with their translated fields;
-# they are deleted from A, in one write;
+# the records are created in B, at their uuids, with their translated fields, each after its parents;
+# they are deleted from A, in one write — forced, since the check found nothing outside the move referencing them, and what still references them in A is part of the move and goes next;
 # the file (or the directory, whole) is moved: a rename, or a copy then delete across filesystems, which keeps the modification times;
-# the records are refreshed in B.
+# the records are refreshed in B, one request each.
+
+Items tied by a position — a tag moved with a record placed under it, in any
+forest — move ''together'', as one item: B needs the parent before the child, A
+must not lose the parent before the child, and only one write on each side does
+both.
 
 The order keeps both watchers out of it, as the trash's does: B's watcher finds the
 records already at the path the file arrives at and has nothing to create, A's
 looks up the path the file left, finds nothing, and has nothing to orphan.
 
-When the file cannot be moved — a full disk, a permission —, the records are deleted
-from B and created again in A, and the move stops there. So ''each record is wholly
+When a file cannot be moved — a full disk, a permission —, the files of the same
+item already moved go back, the records are deleted from B and created again in A,
+and the move stops there. The tags and directories made in B for it stay. So ''each record is wholly
 in A or wholly in B'', never half: the report says what moved and what is left, and
 running the same command again finishes the work, since what has moved no longer
 matches the query in A.

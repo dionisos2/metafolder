@@ -17,6 +17,7 @@ pub mod hex;
 pub mod ignore;
 pub mod ignore_presets;
 pub mod metarecord;
+pub mod moving;
 pub mod order;
 pub mod os_bytes;
 pub mod progress;

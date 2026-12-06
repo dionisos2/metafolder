@@ -186,7 +186,7 @@ fn parse_record(sel: &str) -> Result<Uuid, SyncError> {
 }
 
 /// `/sync/:a/:b` URL prefix (order is irrelevant — the daemon canonicalises).
-pub(crate) fn pair_prefix(a: Uuid, b: Uuid) -> String {
+pub fn pair_prefix(a: Uuid, b: Uuid) -> String {
     format!("/sync/{}/{}", a.as_simple(), b.as_simple())
 }
 

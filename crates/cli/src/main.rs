@@ -179,6 +179,33 @@ enum Command {
         #[command(subcommand)]
         verb: Option<MetarecordVerb>,
     },
+    /// Move the records a query selects, and their files, to another
+    /// repository loaded in the same daemon
+    ///
+    /// Each record keeps its uuid and its fields; references are translated to
+    /// the target's records by their paths. Everything is checked before
+    /// anything is touched, then each item moves whole: its records are on one
+    /// side or the other, never both. Undo a move by moving back.
+    Move {
+        /// The target repository, by name or uuid
+        #[arg(long = "to", value_name = "REPO")]
+        to: String,
+        /// Land every matched item in this directory of the target, under its
+        /// own name (default: keep the paths relative to the root)
+        #[arg(long = "path", value_name = "DIR")]
+        path: Option<String>,
+        /// Move even when a record staying behind references a moved one
+        #[arg(long)]
+        force: bool,
+        /// Delete the moved records' sync links with other repositories
+        #[arg(long)]
+        unlink: bool,
+        /// Treat the query as simplified-language text and expand it first
+        #[arg(short = 's', long = "simplified")]
+        simplified: bool,
+        /// DSL query selecting what moves
+        query: String,
+    },
     /// Field operations: list the repo's field names
     Field {
         #[command(subcommand)]
@@ -1708,6 +1735,17 @@ fn dispatch(ctx: &Ctx, command: Command) -> CmdResult {
         Command::Metarecord { query, id, eq, simplified, verb } => {
             dispatch_metarecord(ctx, query, id, eq, simplified, verb)
         }
+        Command::Move { to, path, force, unlink, simplified, query } => commands::move_records(
+            ctx,
+            &commands::MoveArgs {
+                to: &to,
+                path: path.as_deref(),
+                force,
+                unlink,
+                query: &query,
+                simplified,
+            },
+        ),
         Command::Field { command } => dispatch_field(ctx, command),
         Command::Retype { name, to } => commands::retype(ctx, &name, &to),
         Command::Reconcile {

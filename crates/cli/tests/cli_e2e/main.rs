@@ -22,6 +22,7 @@ use trash::{poll, poll_mf, uuids_at};
 mod coverage_pass;
 mod duplicates;
 mod log;
+mod moving;
 mod query;
 mod records;
 mod repository;

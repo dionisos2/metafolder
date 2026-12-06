@@ -97,6 +97,7 @@ pub const SCENARIOS: &[Scenario] = &[
     s("api.metarecord.put", &[("PUT", "/repos/:repo/metarecords/:uuid")]),
     s("api.metarecord.delete", &[("DELETE", "/repos/:repo/metarecords/:uuid")]),
     s("api.metarecord.trash", &[(P, "/repos/:repo/metarecords/trash")]),
+    s("api.metarecord.move_out", &[(P, "/repos/:repo/metarecords/move-out")]),
     s("api.metarecord.field_append", &[(P, "/repos/:repo/metarecords/:uuid/fields")]),
     s("api.metarecord.field_set", &[("PUT", "/repos/:repo/metarecords/:uuid/fields/:name")]),
     s("api.metarecord.field_unset", &[("DELETE", "/repos/:repo/metarecords/:uuid/fields/:name")]),
@@ -403,6 +404,10 @@ pub async fn run(id: &str, c: &Ctx) -> Result<()> {
         "api.metarecord.trash" => {
             let u = scratch(base).await?;
             post(&format!("{base}/metarecords/trash"), json!({"uuids": [u]})).await?;
+        }
+        "api.metarecord.move_out" => {
+            let u = scratch(base).await?;
+            post(&format!("{base}/metarecords/move-out"), json!({"uuids": [u]})).await?;
         }
         "api.metarecord.field_append" => {
             post(

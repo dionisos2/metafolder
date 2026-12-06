@@ -1012,7 +1012,10 @@ async fn test_a_dry_run_bulk_create_checks_the_schema_and_writes_nothing() {
         Some(json!({"dry_run": true, "metarecords": [film(&good, &[5]), film(&bad, &[4, 2])]})),
     )
     .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "a violation is refused: {body}");
+    // A dry run answers every violation of the batch rather than stopping at
+    // the first: the move names all the records it stops in one round.
+    assert_eq!(status, StatusCode::OK, "a dry run lists violations, it is no refusal: {body}");
+    assert_eq!(body["violations"].as_array().unwrap().len(), 1, "{body}");
     assert_eq!(body["violations"][0]["metarecord_uuid"], bad);
 
     let (status, body) = request(
@@ -1023,6 +1026,7 @@ async fn test_a_dry_run_bulk_create_checks_the_schema_and_writes_nothing() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "a valid batch passes: {body}");
+    assert_eq!(body["violations"], json!([]));
     assert_eq!(body["created"], 1);
     assert_eq!(body["dry_run"], true);
     let (status, _) =

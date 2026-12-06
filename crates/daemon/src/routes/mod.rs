@@ -396,6 +396,27 @@ fn validate_schema(
     }
 }
 
+/// [`validate_schema`]'s violations, as the wire carries them, instead of a
+/// refusal: what a dry run answers (doc "Metarecord endpoints").
+fn schema_violations(
+    repo_state: &RepoState,
+    conn: &dyn crate::store::Store,
+    uuid: Uuid,
+    touched: &[String],
+) -> Result<Vec<serde_json::Value>, ApiError> {
+    let guard = repo_state.schema.lock_recover();
+    let Some(schema) = guard.as_ref() else {
+        return Ok(Vec::new());
+    };
+    // One name per field: a field written in several rows is checked once,
+    // not once per row.
+    let mut names: Vec<String> = touched.to_vec();
+    names.sort();
+    names.dedup();
+    let violations = crate::schema::validate_entry_fields(schema, conn, uuid, &names)?;
+    Ok(violations.iter().map(|v| serde_json::to_value(v).expect("violation")).collect())
+}
+
 /// The types of `uuid`: its `mf_schema` values.
 pub(crate) fn types_of(
     conn: &dyn crate::store::Store,

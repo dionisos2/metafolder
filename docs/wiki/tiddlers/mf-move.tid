@@ -1,0 +1,20 @@
+title: mf move
+tags: [[CLI command]] [[Data model]]
+kind: reference
+summary: Move the records a query selects, and their files, to another repository loaded in the same daemon
+
+Moves what the query selects in the repository `-n`/`-u` names to the one `--to`
+names — the records with their uuids and fields, the files, a directory with
+everything under it ([[Moving records to another repository]]).
+
+```
+mf -n photos move --to archive 'mfr_path ->* "/2019"'
+mf -n photos move --to archive --path /inbox -s 'rating >= 4'
+```
+
+Everything is checked first; a refusal lists every record it stops, one line each,
+and nothing is touched (exit 1). `--force` lets the records staying behind keep a
+reference to a moved one, dangling; `--unlink` deletes the moved records' sync links
+with other repositories. A run prints each item it moved; one that stops (a file
+that cannot move) says where, lists what is left in the source, and exits 1 — the
+same command finishes it.
