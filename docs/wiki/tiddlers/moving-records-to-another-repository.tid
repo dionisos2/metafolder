@@ -1,0 +1,95 @@
+title: Moving records to another repository
+tags: [[Data model]]
+kind: reference
+status: proposed
+aliases: move transfer mf-move
+summary: mf move carries metarecords and their files from one repository to another loaded in the same daemon — checked whole first, then moved item by item, each record wholly on one side.
+
+A metarecord belongs to one repository ([[Repository]]), and a file moved by hand
+from one root to another arrives in the second as a stranger: the watcher of the
+first loses its record, the watcher of the second makes a new one with nothing but
+what the file says of itself. `mf move` and the GUI's `mf:move` move the records
+''with'' their files, so that what was written about them follows.
+
+```
+mf -n A move --to B [--path DIR] [--force] [--unlink] QUERY
+```
+
+Both repositories must be loaded in the same daemon. Nothing is copied: the
+records leave A, the files leave A's tree.
+
+!! What moves
+
+* ''What the query matches'', and for a directory everything under it — its files and their records, as a `mv` of the directory would take them.
+* ''A record with no file'' (a collection, any record with no position in the `mfr_path` forest) moves too, with no path.
+* ''Its uuid.'' The record keeps it in B: nothing forbids it, since it no longer exists in A, and moving it back restores its identity whole.
+* ''Its fields'', as they are, but for the ones that describe it in A rather than itself: `mfr_inode`, `mfr_mount`, `mfr_links`, `mfr_path_old`, `mfr_watch_exceeded` and the duplicate group fields. B's daemon writes those again (the record is refreshed once its file is in place, [[Refreshing a record]]); a file joins B's duplicate groups at B's next scan.
+
+The repository's root, and the records the daemon owns (a duplicate group), never
+move.
+
+!! Where it lands
+
+By default a record keeps its path relative to the root: `photos/2024/a.jpg` of A
+becomes `photos/2024/a.jpg` of B — the position sync matches records by
+([[Matching records across repositories]]). With `--path DIR`, every item the
+query matched lands in `DIR` under its own name, as with `mv`. The directories B
+lacks on the way are made, on disk and as records.
+
+!! What it checks first
+
+Nothing is touched before every check has passed, and the first refusal lists
+''every'' record it stops, so one correction round is enough:
+
+* ''Collisions.'' Something already at a target path in B — on disk, or a record placed there — stops the move. Nothing is overwritten, nothing merged.
+* ''B's schema.'' Each record, as it would be written in B, is validated against B's schema by a write that is rolled back ([[Schema]]). The schemas need not be identical, unlike sync's ([[Why schemas must be identical]]): a move is done once, there is nothing to keep in step afterwards. Nothing is translated either: what B refuses is fixed in A, or in B's schema, before trying again.
+* ''References from the moved records'' — see below.
+* ''References to them.'' A record staying in A that points at a moved one would be left dangling: the move is refused, naming the referrers, as a trashing is ([[What trashing does]]). `--force` moves anyway and leaves those references dangling; the GUI has no such option. Inbound `externalref` and `refbase` values are not detected, as for the trash.
+* ''Sync links.'' A moved record linked to a record of a third repository C would be gone from A at the next sync of A and C, and deletion propagation would delete its counterpart in C ([[Deletion propagation]]). The move is refused, naming the pair and the record; `--unlink` deletes those links first, leaving C's record alone and independent. A record linked to a record of B itself is always refused: it would land on its own counterpart, which is sync's business. Only the pairs whose two repositories are loaded are seen.
+
+!! References from the moved records
+
+A `ref`, `tree_ref` or `hierarchy_ref` names a uuid of its own repository. Between
+two moved records nothing changes: both keep their uuid. To a record that stays in
+A, the value is translated as sync translates it ([[Ref translation during sync]]):
+
+* ''A tag'' (a parent in a `tree_ref` or `hierarchy_ref` forest other than `mfr_path`) is found in B by its path, and made there, with the ancestors it lacks, when B has none — `category = "music/jazz"` makes `music/jazz` in B if need be.
+* ''A `ref`'' names the record at the same position in B, made there when absent — unless that position is a file's (`mfr_path`): a record with no file behind it would be made, and the move is refused instead, naming the target.
+* ''A target with no position'' (an abstract record) has no counterpart in B: the move is refused, naming it. A field is never dropped silently.
+* `externalref` and `refbase` values already say which repository they mean: they are copied as they are.
+
+!! How it runs
+
+After the checks, ''item by item'' — an item being a record the query matched,
+with its subtree when it is a directory:
+
+# the records are created in B, at their uuids, with their translated fields;
+# they are deleted from A, in one write;
+# the file (or the directory, whole) is moved: a rename, or a copy then delete across filesystems, which keeps the modification times;
+# the records are refreshed in B.
+
+The order keeps both watchers out of it, as the trash's does: B's watcher finds the
+records already at the path the file arrives at and has nothing to create, A's
+looks up the path the file left, finds nothing, and has nothing to orphan.
+
+When the file cannot be moved — a full disk, a permission —, the records are deleted
+from B and created again in A, and the move stops there. So ''each record is wholly
+in A or wholly in B'', never half: the report says what moved and what is left, and
+running the same command again finishes the work, since what has moved no longer
+matches the query in A.
+
+!! Undoing a move
+
+A move is undone by moving back: `mf -n B move --to A …`. The uuids being kept, the
+records come back as they were. `mf log undo` in one of the two repositories would
+put the records back without the file, or take them away from under it: the log of
+a repository knows nothing of the other's, nor of the disk.
+
+!! In the GUI
+
+`mf:move <selection|query>` moves the selection, or what the panel's query matches.
+It asks for the target among the loaded repositories other than the workspace's,
+then for `--path`, empty to keep the relative paths, with nothing filled in
+([[Interactive command arguments]]). It has neither `--force` nor `--unlink`: a
+refusal goes to the message log with the records it names, and the `mf` command
+that would override it. No key is bound to it.
