@@ -1,0 +1,12 @@
+title: mf:move
+tags: [[GUI command]] [[Data model]]
+kind: reference
+summary: Move the checked metarecords, or the list's query, and their files to another loaded repository
+
+The GUI's `mf move` ([[Moving records to another repository]]): `selection` moves
+the checked metarecords, `query` what the metarecord list shows. It asks for the
+target among the loaded repositories other than the workspace's, then for a
+directory of it to land in — an empty answer keeps the paths relative to the root.
+What moved, or every refusal, goes to the [[message panel]]; the GUI has neither
+`--force` nor `--unlink`, and a refusal says which `mf move` option would override
+it. No key is bound to it.

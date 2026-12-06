@@ -244,6 +244,7 @@
 
 # ── Repositories and maintenance ─────────────────────────────────────────────
 "mf:order" = "B"
+"mf:move" = "D"
 "reconcile:run" = "D"
 "repos:init" = "D"
 "repos:open-init" = "D"

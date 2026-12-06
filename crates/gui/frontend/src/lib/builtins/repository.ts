@@ -255,6 +255,117 @@ async function runOrder(ws: string | null): Promise<void> {
   await status(report.message, "info");
 }
 
+// ── Moving to another repository (the `mf:move` builtin) ────────────────────
+// The GUI half of `mf move` (doc "Moving records to another repository"): the
+// checks and the move are shared Rust (`metafolder_core::moving`, behind
+// `move_run`); the shell works out what moves and where. No `--force` nor
+// `--unlink` here: a refusal names the `mf` options that would override it.
+
+type LoadedRepo = { repo_uuid: string; name: string };
+
+const sameRepo = (a: string, b: string) => a.replace(/-/g, "") === b.replace(/-/g, "");
+
+/** The loaded repositories other than the workspace's: where it can move to. */
+async function otherRepos(ws: string | null): Promise<LoadedRepo[]> {
+  const repo = repoOf(ws);
+  try {
+    const repos = (await daemonJson("GET", "/repos")) as LoadedRepo[];
+    return repos.filter((r) => !repo || !sameRepo(r.repo_uuid, repo));
+  } catch {
+    return [];
+  }
+}
+
+registerArgs("mf:move", [
+  {
+    name: "source",
+    prompt: () => "Move what? (selection / query)",
+    complete: () => ["selection", "query"],
+  },
+  {
+    name: "repository",
+    prompt: () => "To which repository?",
+    complete: async () => (await otherRepos(focusedWs())).map((r) => r.name),
+  },
+  {
+    name: "path",
+    prompt: (prior) =>
+      `Into which directory of ${prior[1] ?? "it"}? (empty: keep the paths relative to the root)`,
+  },
+]);
+
+/** What moves: the list's query, or the checked metarecords. `null` after
+ *  saying why there is nothing — an empty selection never falls back on the
+ *  query (doc "Editing metarecords in the GUI"). */
+async function moveQuery(ws: string, source: string): Promise<unknown> {
+  if (source === "query") {
+    const q = await invoke<unknown>("ws_get_var", {
+      wsId: ws,
+      key: "metarecord-list:effective-query",
+    });
+    if (!q) await status("The metarecord list shows no query — nothing to move.", "info");
+    return q || null;
+  }
+  if (source === "selection") {
+    const checked = await invoke<unknown>("ws_get_var", { wsId: ws, key: "selected_metarecords" });
+    const uuids = Array.isArray(checked) ? checked.filter((u) => typeof u === "string") : [];
+    if (uuids.length === 0) {
+      await status("Nothing is checked — nothing to move.", "info");
+      return null;
+    }
+    return { type: "uuid_in", uuids };
+  }
+  await status(`unknown source: "${source}" (expected selection or query)`);
+  return null;
+}
+
+type MoveOutcome = { moved: number; ok: boolean; status: string; message: string };
+
+/** `mf:move <selection|query> <repository> <path>`. */
+async function runMove(
+  ws: string | null,
+  slot: ExecContext["slot"],
+  source: string,
+  targetName: string,
+  path: string,
+): Promise<void> {
+  const repo = repoOf(ws);
+  if (!ws || !repo) {
+    await status("no active repository");
+    return;
+  }
+  const target = (await otherRepos(ws)).find(
+    (r) => r.name === targetName || sameRepo(r.repo_uuid, targetName),
+  );
+  if (!target) {
+    await status(`no other loaded repository is named "${targetName}"`);
+    return;
+  }
+  const query = await moveQuery(ws, source);
+  if (query === null) return;
+  let outcome: MoveOutcome;
+  try {
+    outcome = await invoke<MoveOutcome>("move_run", {
+      repo,
+      target: target.repo_uuid,
+      targetName: target.name,
+      query,
+      path: path.trim() === "" ? null : path.trim(),
+    });
+  } catch (e) {
+    await status(e instanceof Error ? e.message : String(e));
+    return;
+  }
+  await surfacePanel({ ws, slot }, "message");
+  await invoke("append_message", { wsId: ws, text: outcome.message });
+  if (outcome.moved > 0) {
+    changeFeed.notify(repo);
+    changeFeed.notify(target.repo_uuid);
+    await invoke("ws_set_var", { wsId: ws, key: "metarecords:dirty", value: Date.now() });
+  }
+  await status(outcome.status, outcome.ok ? "info" : undefined);
+}
+
 // ── Watch activity (the `mf:watch-activity` builtin) ────────────────────────────────
 
 /** `mf:watch-activity reset`: the GUI half of `mf watch activity --reset` (doc
@@ -513,6 +624,9 @@ export const repositoryBuiltins: Builtins = {
   "mf:order": async (_args, context) => {
     const { ws } = context;
     await runOrder(ws);
+  },
+  "mf:move": async (args, context) => {
+    await runMove(context.ws, context.slot, args[0] ?? "", args[1] ?? "", args[2] ?? "");
   },
   "reconcile:run": async (_args, context) => {
     const { ws } = context;

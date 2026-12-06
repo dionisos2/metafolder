@@ -28,6 +28,7 @@ pub mod keybindings;
 pub mod macros;
 pub mod media_brands;
 pub mod media_support;
+pub mod moving;
 pub mod notifier;
 pub mod order;
 pub mod orphan;
@@ -166,6 +167,11 @@ fn register_builtins(registry: &CommandRegistry) {
         (
             "mf:order",
             "Number the selected folder's (or selected file's folder's) direct children",
+            true,
+        ),
+        (
+            "mf:move",
+            "Move the selected metarecords, or the list's query, and their files to another repository (mf move)",
             true,
         ),
         ("ignore:list", "Show the ignore presets and the target directory's patterns", true),
@@ -724,6 +730,7 @@ pub fn run(options: Options) {
             sync::sync_show,
             repo_init::repo_init,
             order::order_run,
+            moving::move_run,
             tag::tag_answer,
             ignore::ignore_presets,
             ignore::ignore_current,

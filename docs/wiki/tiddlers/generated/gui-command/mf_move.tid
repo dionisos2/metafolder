@@ -1,0 +1,9 @@
+title: $:/mf/gen/GUI command/mf:move
+catalog: GUI command
+target: mf:move
+summary: Move the selected metarecords, or the list's query, and their files to another repository (mf move)
+
+!! Reference
+
+* Defined by the shell (a builtin)
+* No default key
