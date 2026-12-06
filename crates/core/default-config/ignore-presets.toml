@@ -91,6 +91,16 @@ patterns = [
     '(^|/)desktop\.ini$',
 ]
 
+# What Windows puts at the root of every volume it formats (NTFS, FAT, exFAT):
+# there on a USB drive or an NTFS disk read from Linux as well, so ignored
+# everywhere (decided by the user, December 2026).
+[windows-system]
+description = "Windows volume metadata and the volume's Recycle Bin"
+patterns = [
+    '(^|/)System Volume Information(/.*)?$',
+    '(^|/)\$(RECYCLE|Recycle)\.(BIN|Bin)(/.*)?$',
+]
+
 [editor]
 description = "Editor swap, backup and autosave files"
 patterns = [
@@ -128,6 +138,7 @@ pattern-set = [
     "java",
     "cache",
     "os",
+    "windows-system",
     "editor",
     "git",
     "metafolder",

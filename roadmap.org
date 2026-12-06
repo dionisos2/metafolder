@@ -65,8 +65,8 @@ identity and birth time (doc "Event semantics"). Left:
   (=tests/mount_volumes.rs=, a virtual disk on the CI) — the first CI run
   (6 December 2026) stopped at the test's own assumption of an empty volume:
   NTFS puts =System Volume Information= in a new one, which a repository
-  tracks as any entry (open question: ignore such system folders by
-  default?); fixed, to be seen again on the CI, the watcher's following
+  tracks as any entry (now left out by the =default= ignore preset,
+  =windows-system=, a test root having none); fixed, to be seen again on the CI, the watcher's following
   above all (=ReadDirectoryChangesW= is not
   known to cross into another volume; nothing tells the tree source a volume
   was plugged in);

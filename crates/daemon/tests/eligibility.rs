@@ -189,11 +189,19 @@ fn shipped_default_preset_patterns_compile_and_match() {
     assert!(ignored("/frontend/.svelte-kit/output/x.js"), "JS build cache");
     assert!(ignored("/target/debug/deps/libx.rlib"), "cargo deps");
     assert!(ignored("/pkg/__pycache__/mod.cpython-311.pyc"), "python cache");
+    // What Windows puts at the root of every volume it formats, wherever the
+    // volume is read (a USB drive, a mounted NTFS disk), and their content.
+    assert!(ignored("/System Volume Information"), "Windows volume metadata");
+    assert!(ignored("/usb/System Volume Information/IndexerVolumeGuid"), "on a mounted volume");
+    assert!(ignored("/$RECYCLE.BIN"), "a volume's Recycle Bin");
+    assert!(ignored("/$RECYCLE.BIN/S-1-5-21-1/$R1A2B3C.txt"), "and what it holds");
+    assert!(ignored("/$Recycle.Bin"), "as Windows spells it on the system drive");
     // …while real sources and final artifacts are kept.
     assert!(!ignored("/src/main.cpp"), "C++ source kept");
     assert!(!ignored("/src/Foo.jl"), "Julia source kept");
     assert!(!ignored("/App.java"), "Java source kept");
     assert!(!ignored("/target/debug/mf"), "final binary kept");
+    assert!(!ignored("/notes/System Volume Information.txt"), "a file merely so named kept");
 }
 
 #[test]

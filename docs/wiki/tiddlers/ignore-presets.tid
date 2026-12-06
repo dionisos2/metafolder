@@ -18,7 +18,8 @@ patterns = ['(^|/)target/([^/]+/)?[^/]+/(deps|build|incremental|examples|\.finge
 [default]
 description = "The default set of mf_ignore patterns for a fresh root"
 pattern-set = ["rust-build", "node", "node-build", "python", "julia", "cpp",
-               "java", "cache", "os", "editor", "git", "metafolder", "hidden"]
+               "java", "cache", "os", "windows-system", "editor", "git",
+               "metafolder", "hidden"]
 ```
 
 A preset is a ''leaf'' (a `patterns` list), a ''group'' (a `pattern-set` of other
@@ -35,6 +36,7 @@ back ([[No runtime fallback]]).
 |`java` |`.class` files and the Gradle cache |
 |`cache` |generic caches and temporary files |
 |`os` |`.DS_Store`, `Thumbs.db`… |
+|`windows-system` |`System Volume Information` and `$RECYCLE.BIN`, which Windows puts at the root of every volume it formats — on a USB drive or an NTFS disk read from Linux too, so ignored on every platform (user decision, December 2026) |
 |`editor` |swap, backup and autosave files |
 |`git`, `metafolder` |`.git`, `.metafolder` |
 |`hidden` |every dot-prefixed entry |
@@ -44,5 +46,9 @@ The shipped set is ''conservative'': only clearly regenerable intermediates and 
 never ambiguous names like `dist/` or `build/`, static libraries or extension-less
 executables, which are often deliverables. `git` and `metafolder` stay separate from
 `hidden` (which already covers them) so that dropping "all hidden entries" from a
-directory does not silently un-ignore `.git` and `.metafolder`. Edit the file to add
+directory does not silently un-ignore `.git` and `.metafolder`.
+
+The presets are applied when a root is made: a change to `default` reaches new
+repositories, not the patterns an existing root already holds — `mf ignore add
+windows-system` (or the file manager's ''Apply an ignore preset…'') adds them there. Edit the file to add
 your own presets; applying them: [[Setting ignore patterns]].
