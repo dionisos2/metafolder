@@ -73,8 +73,8 @@ fn write(path: impl AsRef<Path>, content: &[u8]) {
 }
 
 /// A repository with `docs/a.txt` and an empty folder `usb`, then a volume
-/// holding `album/b.jpg` and `photo.jpg` plugged in at `usb` and found by a
-/// reconcile.
+/// holding `album/b.jpg` and `photo.jpg` — besides what its filesystem put
+/// there ([`Volume::own`]) — plugged in at `usb` and found by a reconcile.
 async fn plugged() -> (Router, String, common::TempDir, Volume) {
     let (app, repo, root) = journey_repo("volume", Regime::Inotify).await;
     std::fs::create_dir(root.join("docs")).unwrap();
@@ -92,7 +92,7 @@ async fn plugged() -> (Router, String, common::TempDir, Volume) {
     // Plugging a volume in starts nothing (doc "Offline subtrees"): what it
     // holds is found by a reconcile, which records the mount point.
     let result = reconcile(&app, &repo, "the volume plugged in").await;
-    assert_eq!(result["created"], 3, "{result}");
+    assert_eq!(result["created"], 3 + volume.own().len(), "{result}");
     (app, repo, root, volume)
 }
 
@@ -121,11 +121,19 @@ on_a_volume!(
 const PLUGGED: [&str; 7] =
     ["", "docs", "docs/a.txt", "usb", "usb/album", "usb/album/b.jpg", "usb/photo.jpg"];
 
+/// `paths` and what the volume's filesystem put in it, under `usb`, sorted.
+fn with_own(volume: &Volume, paths: &[&str]) -> Vec<String> {
+    let own: Vec<String> = volume.own().iter().map(|p| format!("usb/{p}")).collect();
+    let mut all: Vec<&str> = paths.to_vec();
+    all.extend(own.iter().map(String::as_str));
+    sorted(&all)
+}
+
 // ── Plugged in ────────────────────────────────────────────────────────────────
 
 async fn a_plugged_volume_is_a_mount_point_and_its_content_is_tracked() {
     let (app, repo, root, volume) = plugged().await;
-    assert_eq!(tracked_paths(&app, &repo).await, sorted(&PLUGGED));
+    assert_eq!(tracked_paths(&app, &repo).await, with_own(&volume, &PLUGGED));
     assert_eq!(mounts(&app, &repo).await, [("/usb".to_string(), "online".to_string())]);
     reconcile_agrees(&app, &repo, "the volume plugged in").await;
     volume.unplug(&root.join("usb"));
@@ -141,7 +149,7 @@ async fn an_unplugged_volume_is_frozen() {
 
     // Nothing removed, nothing orphaned.
     reconcile_agrees(&app, &repo, "the volume unplugged").await;
-    assert_eq!(tracked_paths(&app, &repo).await, sorted(&PLUGGED));
+    assert_eq!(tracked_paths(&app, &repo).await, with_own(&volume, &PLUGGED));
     assert_eq!(orphan_count(&app, &repo).await, 0);
     assert_eq!(orphans_scanned(&app, &repo).await, Vec::<String>::new());
 
@@ -151,6 +159,8 @@ async fn an_unplugged_volume_is_frozen() {
     write(root.join("docs/c.txt"), b"c");
     let mut away = PLUGGED.to_vec();
     away.push("docs/c.txt");
+    let away = with_own(&volume, &away);
+    let away: Vec<&str> = away.iter().map(String::as_str).collect();
     settle_on(&app, &repo, &away).await;
     reconcile_agrees(&app, &repo, "work while the volume is away").await;
     assert_eq!(tracked_paths(&app, &repo).await, sorted(&away));
@@ -172,7 +182,7 @@ async fn a_volume_plugged_back_is_online_and_what_changed_away_is_found() {
     assert_eq!(result["created"], 1, "what was written while away: {result}");
     let mut back = PLUGGED.to_vec();
     back.push("usb/away.jpg");
-    assert_eq!(tracked_paths(&app, &repo).await, sorted(&back));
+    assert_eq!(tracked_paths(&app, &repo).await, with_own(&volume, &back));
     assert_eq!(orphan_count(&app, &repo).await, 0);
     volume.unplug(&root.join("usb"));
 }
@@ -196,6 +206,8 @@ async fn the_watcher_follows_what_changes_on_a_plugged_volume() {
     std::fs::remove_file(root.join("usb/album/b.jpg")).unwrap();
     let after =
         ["", "docs", "docs/a.txt", "usb", "usb/album", "usb/album/photo.jpg", "usb/new.jpg"];
+    let after = with_own(&volume, &after);
+    let after: Vec<&str> = after.iter().map(String::as_str).collect();
     settle_on(&app, &repo, &after).await;
     reconcile_agrees(&app, &repo, "work on the volume").await;
     assert_eq!(orphan_count(&app, &repo).await, 1, "the one file deleted");

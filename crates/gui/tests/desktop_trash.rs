@@ -30,12 +30,14 @@ fn a_path_outside_any_repository_goes_to_the_desktop_trash() {
     assert!(info.contains("Path=") && info.contains("DeletionDate="), "{info}");
 }
 
-/// The Recycle Bin is reached through the Shell, which takes no path past
-/// `MAX_PATH`: a file that deep is refused, with an error, and stays where it
-/// is (doc "The desktop trash") — never lost.
+/// The Recycle Bin is reached through the Shell, which may refuse a path past
+/// `MAX_PATH` — read in the `trash` crate's code — or take it, as on the
+/// Windows CI's runner (December 2026). Either way the file is never lost: it
+/// goes to the Recycle Bin and leaves its folder, or it is refused, with an
+/// error, and stays where it is (doc "The desktop trash").
 #[cfg(windows)]
 #[test]
-fn a_file_past_max_path_is_refused_by_the_recycle_bin_and_kept() {
+fn a_file_past_max_path_goes_to_the_recycle_bin_or_is_kept() {
     let files = TempDir::new("desktop_trash_long");
     let deep = (0..6).fold(files.to_path_buf(), |p, i| p.join(format!("{i}{}", "d".repeat(49))));
     std::fs::create_dir_all(&deep).unwrap();
@@ -43,9 +45,13 @@ fn a_file_past_max_path_is_refused_by_the_recycle_bin_and_kept() {
     std::fs::write(&file, b"x").unwrap();
     assert!(file.as_os_str().len() > 260, "past MAX_PATH");
 
-    let result = metafolder_gui::trash::trash_to_desktop(&file);
-    assert!(result.is_err(), "the Shell took a path past MAX_PATH: {result:?}");
-    assert_eq!(std::fs::read(&file).unwrap(), b"x", "the file stays where it is");
+    match metafolder_gui::trash::trash_to_desktop(&file) {
+        Ok(name) => {
+            assert_eq!(name, "notes.txt");
+            assert!(!file.exists(), "taken by the Recycle Bin, the file left its folder");
+        }
+        Err(_) => assert_eq!(std::fs::read(&file).unwrap(), b"x", "refused, the file stays"),
+    }
 }
 
 #[test]

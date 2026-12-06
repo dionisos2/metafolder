@@ -79,14 +79,14 @@ jobs:
       # The GUI's end-to-end scenarios, through the Windows driver of
       # scripts/dev/lib/gui-driver.sh (WebView2's DevTools protocol; doc
       # "Testing the GUI end to end"). What fails is what to adapt: kept in
-      # ci-out for port-ci.sh. The scenarios call python3, which the runner
-      # names python.
+      # ci-out for port-ci.sh. The scenarios call python3: made from python
+      # where the runner has none by that name.
       - name: gui e2e
         if: always()
         shell: bash
         run: |
           mkdir -p ci-out
-          py=$(command -v python) && cp "$py" "$(dirname "$py")/python3.exe"
+          command -v python3 >/dev/null || cp "$(command -v python)" "$(dirname "$(command -v python)")/python3.exe"
           {
             npm --prefix crates/gui/frontend run build
             cargo build -p metafolder-daemon -p metafolder-cli -p metafolder-gui

@@ -57,13 +57,13 @@ read for it (December 2026), and tested on the Windows CI:
 
 * ''the watcher'' (`notify`) opens only the root, by `CreateFileW` on the path it is given — verbatim when long, which works; the paths of its events are read through `std`;
 * ''the store'' (LMDB) cannot: heed writes the path the ordinary way and LMDB opens `data.mdb` and `lock.mdb` in it without the prefix, so a root deeper than about 226 characters cannot hold its store (with `.metafolder\internal\kv\lock.mdb` it would pass 259). heed also takes the path as text and panics otherwise. The daemon refuses such a store when it opens one, saying why (`kvstore::open_env`) — an external `.metafolder` higher up is the way out ([[Moving a repository]]);
-* ''the desktop trash'' (the `trash` crate) strips the prefix and hands the path to the Shell (`SHCreateItemFromParsingName`, `IFileOperation`), which does not take long paths: a file that deep fails to go to the Recycle Bin, with an error ([[The desktop trash]]). A repository's trash moves through `std`, at any depth.
+* ''the desktop trash'' (the `trash` crate) strips the prefix and hands the path to the Shell (`SHCreateItemFromParsingName`, `IFileOperation`), which was read not to take long paths — yet on the Windows CI's runner (December 2026) a file that deep went to the Recycle Bin; whether a machine without `LongPathsEnabled` refuses it is not known. Either way it is not lost: taken, it leaves its folder, refused, it stays, with an error ([[The desktop trash]]). A repository's trash moves through `std`, at any depth.
 
 `tests/long_paths.rs` holds a file 300 characters beneath the root to it on every
 platform — tracked, watched, renamed, through a repository's trash and back — and,
 on Windows, opens a store whose `lock.mdb` is 259 units long and refuses one of 260;
-`crates/gui/tests/desktop_trash.rs` checks that the Recycle Bin refuses a file that
-deep and leaves it in place.
+`crates/gui/tests/desktop_trash.rs` checks that a file that deep goes to the Recycle
+Bin or stays in place, never lost.
 
 Making the process long-path aware — the registry's `LongPathsEnabled` with a
 `longPathAware` manifest — would lift the store's limit only on a machine so set up;

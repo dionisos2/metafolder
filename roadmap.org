@@ -44,11 +44,11 @@ usable program: what follows is what they do not cover.
 
 *** Names and paths
 - case-insensitive filesystems (doc "Case sensitivity");
-- long paths: =std= prefixes them; the store refuses a root deeper than
-  about 226 characters, the desktop trash fails on a long path (doc
-  "Platform", "Long paths") — read in the libraries' code, tested at the
-  limit itself (=tests/long_paths.rs=, =desktop_trash.rs=): to be seen
-  on the CI;
+- long paths: seen on the CI (6 December 2026) — =tests/long_paths.rs= passes;
+  the Recycle Bin took a file past =MAX_PATH= there, where its code was read
+  to refuse it (doc "The desktop trash"): whether a machine without
+  =LongPathsEnabled= refuses it is unknown, the test holds only that the file
+  is never lost;
 
 *** Files and identity
 - a reconcile that creates the records costs 1.1 ms a file on the Windows CI
@@ -62,8 +62,12 @@ paired, and a move delivered as a removal and a creation paired by stat,
 identity and birth time (doc "Event semantics"). Left:
 - a volume mounted in a folder beneath the root: detected and walked into
   (doc "Mount point detection"), the same tests on Linux and Windows
-  (=tests/mount_volumes.rs=, a virtual disk on the CI) — to be seen on the
-  CI, the watcher's following above all (=ReadDirectoryChangesW= is not
+  (=tests/mount_volumes.rs=, a virtual disk on the CI) — the first CI run
+  (6 December 2026) stopped at the test's own assumption of an empty volume:
+  NTFS puts =System Volume Information= in a new one, which a repository
+  tracks as any entry (open question: ignore such system folders by
+  default?); fixed, to be seen again on the CI, the watcher's following
+  above all (=ReadDirectoryChangesW= is not
   known to cross into another volume; nothing tells the tree source a volume
   was plugged in);
 - =ReadDirectoryChangesW='s buffer overflowing on a burst (a large copy):

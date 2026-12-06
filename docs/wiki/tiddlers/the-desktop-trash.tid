@@ -23,6 +23,7 @@ went to. There is no metarecord to keep: a file no repository holds has none.
 way. There is no command that deletes a file for good: the desktop's trash is
 emptied from a file manager, the repository's by pruning it ([[Trash retention]]).
 
-On Windows the desktop's trash is the Recycle Bin, reached through the Shell, which
-does not take a path past 260 characters: a file that deep is refused, with an error,
-and stays where it is ([[Platform]], "Long paths").
+On Windows the desktop's trash is the Recycle Bin, reached through the Shell. A path
+past 260 characters may be refused there, with an error, the file staying where it
+is; the Windows CI's runner took one (December 2026). Either way the file is never
+lost ([[Platform]], "Long paths").

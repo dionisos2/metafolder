@@ -44,10 +44,13 @@ pub fn available(test: &str) -> bool {
     }
 }
 
-/// One volume, empty when made; unmounted everywhere when dropped.
+/// One volume, holding only what its filesystem puts in a new one
+/// ([`Volume::own`]); unmounted everywhere when dropped.
 pub struct Volume {
     /// Where the volume stays mounted, outside any repository.
     outside: PathBuf,
+    /// What the filesystem put in it when it was made.
+    own: Vec<String>,
     #[cfg(windows)]
     vhd: PathBuf,
     /// `\\?\Volume{…}\`: what `mountvol` mounts.
@@ -69,7 +72,8 @@ impl Volume {
             // "mfr_mount"), so two volumes are told apart.
             let source = format!("mf-{label}");
             run("mount", &["-t".as_ref(), "tmpfs".as_ref(), source.as_ref(), outside.as_os_str()]);
-            Self { outside, _dir: dir }
+            let own = entries(&outside);
+            Self { outside, own, _dir: dir }
         }
         #[cfg(windows)]
         {
@@ -92,13 +96,22 @@ impl Volume {
                 .expect("mountvol");
             let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
             assert!(name.starts_with(r"\\?\Volume{"), "the volume's name: {name:?}");
-            Self { outside, vhd, name, _dir: dir }
+            let own = entries(&outside);
+            Self { outside, own, vhd, name, _dir: dir }
         }
         #[cfg(not(any(target_os = "linux", windows)))]
         {
             let _ = (outside, dir);
             unreachable!("no volume here: `available` said so")
         }
+    }
+
+    /// What the filesystem put in the volume when it was made, as paths
+    /// relative to its root, `/`-separated, the readable ones: nothing on a
+    /// tmpfs, `System Volume Information` on NTFS. A repository tracks them as
+    /// any other entry.
+    pub fn own(&self) -> &[String] {
+        &self.own
     }
 
     /// Where the volume's content is reached while it is not plugged in.
@@ -179,4 +192,25 @@ fn try_diskpart(script: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     out.status.success().then_some(()).ok_or(text)
+}
+
+/// Every entry beneath `dir` that can be read, relative and `/`-separated; a
+/// folder that cannot be listed is an entry with nothing beneath it.
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+fn entries(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut pending = vec![(dir.to_path_buf(), String::new())];
+    while let Some((path, relative)) = pending.pop() {
+        let Ok(listing) = std::fs::read_dir(&path) else { continue };
+        for entry in listing.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let child = if relative.is_empty() { name } else { format!("{relative}/{name}") };
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                pending.push((entry.path(), child.clone()));
+            }
+            found.push(child);
+        }
+    }
+    found.sort();
+    found
 }
