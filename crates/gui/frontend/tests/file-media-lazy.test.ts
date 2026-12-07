@@ -10,7 +10,8 @@
 // repaint, no keys, the window has to be killed. A tagging walk, which shows one
 // file per question, hit it reliably.
 
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { STALL_MS } from '../../default-config/panel-types/viewer/catch-up.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { shippedDefaults, shippedSettings } from './support/shipped-defaults';
@@ -204,5 +205,77 @@ describe('viewer panel — media loads only on demand', () => {
     await flush();
     expect(viewer.querySelector('video')).toBeNull();
     expect(viewer.textContent).toContain('H.264 decoder');
+  });
+});
+
+// A stream the probe calls too slow for the processor gets the stall watcher
+// (doc "Why a stream the processor decodes warns as slow"); any other plays
+// untouched — a video of still images may show no new frame for seconds.
+describe('viewer panel — a frozen picture is skipped ahead', () => {
+  const fastSeek = vi.fn();
+  const restore: Array<() => void> = [];
+
+  /** Replace `name` on `proto` for the test, restored afterwards. */
+  function patch(proto: object, name: string, descriptor: PropertyDescriptor) {
+    const before = Object.getOwnPropertyDescriptor(proto, name);
+    Object.defineProperty(proto, name, { configurable: true, ...descriptor });
+    restore.push(() =>
+      before ? Object.defineProperty(proto, name, before) : Reflect.deleteProperty(proto, name),
+    );
+  }
+
+  beforeEach(() => {
+    fastSeek.mockClear();
+    vi.stubGlobal('fetch', fetchMock);
+    HTMLMediaElement.prototype.play = vi.fn(async () => {});
+    HTMLMediaElement.prototype.load = vi.fn();
+    // What WebKit has and jsdom lacks: frame callbacks, fastSeek, a layout,
+    // and a playing element with data enough to play.
+    patch(HTMLVideoElement.prototype, 'requestVideoFrameCallback', { value: () => 1 });
+    patch(HTMLVideoElement.prototype, 'cancelVideoFrameCallback', { value: () => {} });
+    patch(HTMLMediaElement.prototype, 'fastSeek', { value: fastSeek });
+    patch(HTMLMediaElement.prototype, 'readyState', { get: () => 4 });
+    patch(HTMLMediaElement.prototype, 'paused', { get: () => false });
+    patch(HTMLMediaElement.prototype, 'duration', { get: () => 100 });
+    patch(Element.prototype, 'getClientRects', { value: () => [{}] });
+  });
+
+  afterEach(() => {
+    while (restore.length > 0) restore.pop()!();
+  });
+
+  function probeAnswers(slow: string | null) {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const body = urlOf(input).includes('/__media-support')
+        ? { audio: true, video: true, missing: [] }
+        : { missing: [], slow };
+      return { ok: true, json: async () => body } as unknown as Response;
+    });
+  }
+
+  async function playFrozen() {
+    const s = stub('/music/clip.mp4');
+    const root = shadowRoot();
+    const mod = await import('../../default-config/panel-types/viewer/main.js');
+    await mod.mount(root, s.api as never);
+    await flush();
+    await s.handlers.get('viewer:play-pause')!();
+    await flush();
+    // No frame is ever shown: the stub's frame callback never fires.
+    await new Promise((r) => setTimeout(r, STALL_MS + 300));
+    // The seeks made on this panel's video (an earlier test's panel is never
+    // unmounted, and its watch goes on).
+    const video = root.getElementById('viewer')!.querySelector('video');
+    return fastSeek.mock.contexts.filter((context) => context === video).length;
+  }
+
+  test('a stream too slow for the processor is skipped ahead when it freezes', async () => {
+    probeAnswers('slow playback expected: AV1 3840×2160 at 60 fps');
+    expect(await playFrozen()).toBeGreaterThan(0);
+  });
+
+  test('a stream the processor keeps up with is never moved', async () => {
+    probeAnswers(null);
+    expect(await playFrozen()).toBe(0);
   });
 });

@@ -264,25 +264,43 @@ pub fn decode_warning(video: &VideoStream, present: impl Fn(&str) -> bool) -> Op
     let fps = f64::from(video.fps_num) / f64::from(video.fps_den);
     let mut message = format!(
         "slow playback expected: {} {}×{} at {:.0} fps is decoded by the processor, which \
-         cannot play it smoothly.",
+         cannot keep up: the viewer skips ahead when the picture freezes.",
         video.codec, video.width, video.height, fps,
     );
-    if !hardware.is_empty() {
-        message.push_str(
-            " If your graphics card decodes this format, install gst-plugin-va and its VA \
-             driver to decode it there.",
-        );
+    // A hardware plugin registers elements only for what the card decodes:
+    // one present for another codec means the plugin is there, and the card
+    // simply lacks this one (an HD 620 decodes HEVC and VP9, no AV1).
+    let card_decodes_others = HARDWARE_DECODERS
+        .iter()
+        .flat_map(|(_, elements)| elements.iter())
+        .any(|element| present(element));
+    let codec_name = HARDWARE_DECODERS
+        .iter()
+        .find(|(name, _)| codec_is(&video.codec, name))
+        .map(|(name, _)| *name);
+    let mut install_suggested = false;
+    match codec_name {
+        Some(name) if card_decodes_others => {
+            message.push_str(&format!(" Your graphics card does not decode {name}."));
+        }
+        Some(_) => {
+            message.push_str(
+                " If your graphics card decodes this format, install gst-plugin-va and its \
+                 VA driver to decode it there.",
+            );
+            install_suggested = true;
+        }
+        None => {}
     }
     if codec_is(&video.codec, "AV1")
         && !THREADED_AV1_DECODERS.iter().any(|element| present(element))
     {
-        message.push_str(
-            " Otherwise install gst-plugin-dav1d: GStreamer's own AV1 decoder (libaom) is \
-             single-threaded.",
-        );
+        message.push_str(match install_suggested {
+            true => " Otherwise install gst-plugin-dav1d",
+            false => " Install gst-plugin-dav1d",
+        });
+        message.push_str(": GStreamer's own AV1 decoder (libaom) is single-threaded.");
     }
-    message
-        .push_str(" A player that does not go through the web view, such as mpv, is unaffected.");
     Some(message)
 }
 
@@ -637,6 +655,30 @@ Properties:
         let hevc = stream("H.265 (Main Profile)", 3840, 1920, 60);
         assert!(decode_warning(&hevc, |e| e == "vah265dec").is_none());
         assert!(decode_warning(&hevc, |e| e == "nvh265dec").is_none());
+    }
+
+    /// gst-plugin-va installed, with decoders for other codecs only: the card
+    /// does not decode this one, and installing the plugin again would not
+    /// help — the 4K60 AV1 stream on an HD 620, which decodes no AV1.
+    #[test]
+    fn test_decode_warning_when_the_graphics_card_lacks_the_codec() {
+        let av1 = stream("AV1", 3840, 2160, 60);
+        let warning = decode_warning(&av1, |e| e == "vah264dec" || e == "dav1ddec")
+            .expect("AV1 still goes to the processor");
+        assert!(!warning.contains("install gst-plugin-va"), "{warning}");
+        assert!(warning.contains("graphics card does not decode AV1"), "{warning}");
+    }
+
+    /// The viewer skips ahead when the picture freezes (doc "Why a stream the
+    /// processor decodes warns as slow"): the warning says so, and no longer
+    /// promises that another player keeps up — mpv decodes AV1 on the same
+    /// processor.
+    #[test]
+    fn test_decode_warning_says_frames_are_skipped() {
+        let warning = decode_warning(&stream("AV1", 3840, 2160, 60), |e| e == "dav1ddec")
+            .expect("decoded by the processor");
+        assert!(warning.contains("skip"), "{warning}");
+        assert!(!warning.contains("unaffected"), "{warning}");
     }
 
     /// The rule is the same for every codec: 4K30 H.264 through gst-libav

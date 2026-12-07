@@ -62,7 +62,7 @@ The checks happen when the player is asked for, not when the poster is shown.
 
 * ''media preview disabled: missing GStreamer elements…'' — the audio or video output the WebView needs is not installed (`gst-plugins-good`).
 * ''cannot play this file: missing GStreamer plugin(s)…'' — this file's format has no decoder installed; the message names it (`gst-libav`, `gst-plugins-bad`, `gst-plugins-ugly`).
-* An amber bar above a video that plays — ''slow playback expected…'' — every decoder is there, but the one that would be used cannot keep up with this stream. The video plays, badly. That is a stream over 150 Mpx/s (4K at 30 fps) the processor decodes, no hardware decoder for its codec being installed ([[Why a stream the processor decodes warns as slow]]).
+* An amber bar above a video that plays — ''slow playback expected…'' — every decoder is there, but the one that would be used cannot keep up with this stream. The video plays, badly, and skips ahead when its picture freezes. That is a stream over 150 Mpx/s (4K at 30 fps) the processor decodes, no hardware decoder for its codec being installed ([[Why a stream the processor decodes warns as slow]]).
 * ''cannot play this file (unsupported or corrupt media)'' — the player itself gave up; ''cannot play this file: '' followed by a reason when the player gives one.
 
 Off Linux the web view decodes, and only the last case exists: no GStreamer check runs, and the player names what it cannot play ([[Decoding media in the web view]]).

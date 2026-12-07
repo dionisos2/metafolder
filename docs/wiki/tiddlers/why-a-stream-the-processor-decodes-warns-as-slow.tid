@@ -16,7 +16,7 @@ So `GET /__media-probe` also answers `slow`: a message when the stream will be d
 by the processor — no hardware decoder for its codec is installed — and its pixel rate
 (width × height × frames per second) is over a budget of 150 Mpx/s. The [[viewer panel]]
 shows it above the video and plays the file anyway — the user may only want to look
-through it.
+through it —, skipping ahead when the picture freezes (below).
 
 !! What was measured
 
@@ -36,6 +36,38 @@ grounds that a threaded libav decoder keeps up — it decodes, but the web view 
 keep up behind it). dav1d no longer silences the warning for 4K AV1; only a hardware
 decoder does.
 
+!! Skipping ahead when the picture freezes
+
+Slow is not the worst of it. A decoder slower than the stream falls behind the clock,
+and GStreamer drops every late frame ''after'' decoding it: the decoding is paid for,
+nothing is shown, and the decoder never catches up. The picture stays on one image
+for seconds while the sound goes on. A 4K60 AV1 stream, which dav1d decodes at about
+45 images a second on that i7-7500U, showed 0 to 1 a second in the web view
+(`GST_DEBUG=videodecoder:5`: 419 frames ''Dropping frame due to QoS'' in 14 s,
+about 6 shown); the same stream in GStreamer alone, without the web view, rendered 50.
+
+So for a stream the probe calls `slow`, the [[viewer panel]] watches the frames the
+video paints (`requestVideoFrameCallback`). After 500 ms without one while playing —
+not paused, seeking, waiting for data, hidden or at its end — it moves the video
+0.5 s ahead with `fastSeek`. The seek flushes the pipeline and playback resumes: 6 to
+10 images a second on that stream, with a pause of a second or two at each skip, and
+the sound stays in step. Such a seek is not the user moving: it stores no playback
+position (`crates/gui/default-config/panel-types/viewer/catch-up.js`).
+
+That is what other players do. Firefox skips to the next key frame once video has
+been late for a while (`media.decoder.skip_when_video_too_slow_ms`); VLC, past 24
+late frames, drops everything up to the next key frame before decoding it. mpv, by
+default, drops only at display and lets the picture fall behind the sound. Slowing
+playback down to what the decoder sustains, the other option, is what none of them
+does. Measured, not chosen by taste:
+
+* the distance hardly matters: `fastSeek` lands where it is asked, not on a key frame, and it is the flush that unblocks the pipeline — so the skip is short;
+* 300 ms without a frame skipped so often that the seeks became the stutter;
+* muted, one skip was enough for good; with sound the freeze comes back within seconds, hence a watch rather than a single seek.
+
+A stream the probe does not call `slow` is never moved: a video of still images can
+paint no frame for seconds, and that is no freeze.
+
 !! The hardware decoders
 
 `HARDWARE_DECODERS` (`crates/gui/src/media_support.rs`) lists, per codec, the elements
@@ -43,7 +75,11 @@ of VA-API (`gst-plugin-va`, and the older `gstreamer-vaapi`), NVDEC and V4L2. Ea
 plugin registers an element only for what the GPU actually decodes, so an element
 present is a decoder that works. The warning suggests `gst-plugin-va` for a codec that
 has some, and `gst-plugin-dav1d` besides for AV1 when no threaded software decoder is
-installed — GStreamer's own, libaom's `av1dec`, is single-threaded.
+installed — GStreamer's own, libaom's `av1dec`, is single-threaded. When the
+graphics card decodes other codecs — a hardware element is present for one of them —
+the plugin is there and the card lacks this codec: the warning says so instead of
+suggesting a package already installed (an HD 620 decodes H.264, HEVC and VP9, no
+AV1, which Intel decodes from its Gen12 graphics).
 
 !! What a wrong answer costs
 

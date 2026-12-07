@@ -41,6 +41,7 @@ import {
   savePosition,
   clearPosition,
 } from './playback.js';
+import { watchStalls } from './catch-up.js';
 import { fetchMounts, offlineMountFor, relativeTo, unavailableLabel } from '/__mounts.js';
 import {
   PLAY_OPTIONS,
@@ -419,6 +420,10 @@ export async function mount(root, metafolder) {
   // when it has already been mounted).
   /** @type {{kind: 'audio'|'video', path: Path, url: string, generation: number}|null} */
   let pendingMedia = null;
+  // Skips the mounted video ahead when its picture freezes, for a stream the
+  // probe called too slow for the processor (see catch-up.js); null otherwise.
+  /** @type {import('./catch-up.js').StallWatch|null} */
+  let stallWatch = null;
 
   // --- Playback position ------------------------------------------------
   //
@@ -518,7 +523,11 @@ export async function mount(root, metafolder) {
 
     const persist = () => void persistPlayback(state);
     media.addEventListener('pause', persist);
-    media.addEventListener('seeked', persist);
+    media.addEventListener('seeked', () => {
+      // A skip over a frozen picture is not the user moving: no revision.
+      if (stallWatch?.takeOwnSeek()) return;
+      persist();
+    });
     media.addEventListener('ended', persist);
     // Bounds what an abruptly killed window can lose; a paused video needs no
     // periodic write (the `pause` handler already stored its position).
@@ -537,6 +546,8 @@ export async function mount(root, metafolder) {
 
   function teardownMedia() {
     teardownPlayback();
+    stallWatch?.stop();
+    stallWatch = null;
     pendingMedia = null;
     if (!activeMedia) return;
     try {
@@ -736,7 +747,9 @@ export async function mount(root, metafolder) {
     // Every decoder is present, but the one GStreamer will pick cannot keep
     // up with this stream: play it anyway (the user may only want to seek
     // through it) and say why it stutters, so a slow decoder is not mistaken
-    // for a broken file — the symptom that motivated this check.
+    // for a broken file — the symptom that motivated this check. Its picture
+    // freezes once the decoder falls behind: the stall watch below skips it
+    // ahead.
     if (probe && probe.slow) setMediaWarning(probe.slow);
     // Read the resume position before building the element, so that everything
     // the first frame depends on is already known when loading starts.
@@ -770,6 +783,7 @@ export async function mount(root, metafolder) {
     if (media instanceof HTMLVideoElement) {
       setZoomTarget(media);
       attachPlayback(media, stored, resume);
+      if (probe && probe.slow) stallWatch = watchStalls(media);
     }
     // The source goes on last, once every listener — the resume seek included —
     // is armed: nothing can load, and therefore be shown, before them.
