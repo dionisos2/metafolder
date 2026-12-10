@@ -5,7 +5,12 @@ use super::*;
 
 /// Puts `rel` (with `content`) in `root` and records it, parents included;
 /// returns its metarecord's uuid.
-fn tracked_file(repo: &str, root: &std::path::Path, rel: &str, content: &[u8]) -> String {
+pub(crate) fn tracked_file(
+    repo: &str,
+    root: &std::path::Path,
+    rel: &str,
+    content: &[u8],
+) -> String {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, content).unwrap();
@@ -14,7 +19,7 @@ fn tracked_file(repo: &str, root: &std::path::Path, rel: &str, content: &[u8]) -
     out.stdout.trim().to_string()
 }
 
-fn set_field(repo: &str, uuid: &str, spec: &str) {
+pub(crate) fn set_field(repo: &str, uuid: &str, spec: &str) {
     assert_ok(&mf(&["-u", repo, "metarecord", "-i", uuid, "field", "set", spec]));
 }
 
@@ -23,7 +28,7 @@ fn exists_in(repo: &str, uuid: &str) -> bool {
 }
 
 /// The value of `uuid`'s `field` (its first row), as the daemon renders it.
-fn field_of(repo: &str, uuid: &str, field: &str) -> serde_json::Value {
+pub(crate) fn field_of(repo: &str, uuid: &str, field: &str) -> serde_json::Value {
     let got = mf(&["-u", repo, "metarecord", "-i", uuid, "get", "--select", "*"]);
     assert_ok(&got);
     let m: serde_json::Value = serde_json::from_str(&got.stdout).expect("json");
@@ -35,7 +40,7 @@ fn field_of(repo: &str, uuid: &str, field: &str) -> serde_json::Value {
         .unwrap_or(serde_json::Value::Null)
 }
 
-fn relative_path(repo: &str, uuid: &str) -> String {
+pub(crate) fn relative_path(repo: &str, uuid: &str) -> String {
     let out = mf(&["-u", repo, "path", "--relative", uuid]);
     assert_ok(&out);
     out.stdout.trim().to_string()

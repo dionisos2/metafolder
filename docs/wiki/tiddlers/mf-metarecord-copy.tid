@@ -1,0 +1,15 @@
+title: mf metarecord copy
+tags: [[CLI command]] [[Data model]]
+kind: reference
+summary: Put a file in place with a copy of the selected metarecord's fields (needs -i): every field but the mfr_* ones, which the new file gets from itself. Prints the new metarecord's UUID
+
+Puts a file made outside the repository in place, with a copy of a record's fields
+([[Copying a metarecord]]):
+
+```
+mf -n films metarecord -i 3f2a… copy --file /tmp/film.mkv --to ~/films/film.1080p.mkv
+```
+
+`--file` is moved, not copied. `--to` is a path on disk, inside the repository; its
+directory must have a record and nothing may be there yet. A refusal touches
+nothing (exit 1), and a file that cannot be moved takes its new record back with it.

@@ -104,7 +104,7 @@ const LEFT_BEHIND: &[&str] = &[
 ];
 
 /// The fields only a duplicate group carries: such a record is the daemon's.
-const GROUP_FIELDS: &[&str] = &["mfr_duplicate_count", "mfr_content_hash"];
+pub(crate) const GROUP_FIELDS: &[&str] = &["mfr_duplicate_count", "mfr_content_hash"];
 
 /// How many records one bulk create carries (the daemon caps it at 1000; fat
 /// records also meet its 2 MiB body limit).
@@ -151,11 +151,11 @@ struct Plan {
     root_b: PathBuf,
 }
 
-fn hex(u: Uuid) -> String {
+pub(crate) fn hex(u: Uuid) -> String {
     u.as_simple().to_string()
 }
 
-fn repo_base(repo: Uuid) -> String {
+pub(crate) fn repo_base(repo: Uuid) -> String {
     format!("/repos/{}", hex(repo))
 }
 
@@ -177,7 +177,7 @@ pub fn dest_path(dest: &TreePath, name: &TreeName) -> TreePath {
 }
 
 /// A daemon record's fields as `(name, value)`.
-fn parse_fields(record: &Json) -> Vec<(String, Value)> {
+pub(crate) fn parse_fields(record: &Json) -> Vec<(String, Value)> {
     record["fields"]
         .as_array()
         .into_iter()
@@ -220,7 +220,7 @@ fn tree_paths(
     Ok(crate::sync::lookup::paths_in(&resp["paths"]))
 }
 
-fn resolve(
+pub(crate) fn resolve(
     client: &dyn DaemonClient,
     repo: Uuid,
     field: &str,
@@ -251,7 +251,7 @@ fn query_all(client: &dyn DaemonClient, repo: Uuid, query: &Json) -> Result<Vec<
     }
 }
 
-fn repo_root(client: &dyn DaemonClient, repo: Uuid) -> Result<PathBuf, MoveError> {
+pub(crate) fn repo_root(client: &dyn DaemonClient, repo: Uuid) -> Result<PathBuf, MoveError> {
     let info = client.get(&repo_base(repo))?;
     info["root"]
         .as_str()

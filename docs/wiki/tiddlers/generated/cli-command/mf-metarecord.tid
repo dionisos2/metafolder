@@ -22,6 +22,7 @@ Commands:
   get     Read: -i <uuid> → full JSON; -q/none → UUIDs (--select for fields)
   add     Create a metarecord with the given fields and print its UUID (no selector)
   set     Replace the ENTIRE field set of the selected metarecord (needs -i, force)
+  copy    Put a file in place with a copy of the selected metarecord's fields (needs -i): every field but the mfr_* ones, which the new file gets from itself. Prints the new metarecord's UUID
   delete  Delete the selected metarecords (metadata and all fields)
   field   Field operations scoped to the selected metarecord(s)
   help    Print this message or the help of the given subcommand(s)

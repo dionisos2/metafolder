@@ -19,6 +19,7 @@ use records::FILM_SCHEMA;
 use sync::{field_value_of, plan_name, query_one, repo_root_of, tracked_repo, write_intents};
 use trash::{poll, poll_mf, uuids_at};
 
+mod copying;
 mod coverage_pass;
 mod duplicates;
 mod log;

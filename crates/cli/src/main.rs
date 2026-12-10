@@ -857,6 +857,18 @@ enum MetarecordVerb {
         #[arg(long, short = 'f')]
         force: bool,
     },
+    /// Put a file in place with a copy of the selected metarecord's fields
+    /// (needs -i): every field but the mfr_* ones, which the new file gets
+    /// from itself. Prints the new metarecord's UUID
+    Copy {
+        /// The file to put in place, made outside the repository; it is moved
+        #[arg(long, value_name = "FILE")]
+        file: PathBuf,
+        /// Where it lands in the repository; its directory must have a
+        /// metarecord, and nothing may be there yet
+        #[arg(long, value_name = "PATH")]
+        to: PathBuf,
+    },
     /// Delete the selected metarecords (metadata and all fields)
     Delete {
         /// Skip the confirmation prompt for query selectors
@@ -1887,6 +1899,10 @@ fn dispatch_metarecord(
         MetarecordVerb::Set { specs, force } => match selector {
             Some(uuid) if by_id => commands::metarecord_set(ctx, &uuid, &specs, force),
             _ => Err(Usage("mf metarecord set requires -i <uuid> (whole-record overwrite)".into())),
+        },
+        MetarecordVerb::Copy { file, to } => match selector {
+            Some(uuid) if by_id => commands::copy_record(ctx, &uuid, &file, &to),
+            _ => Err(Usage("mf metarecord copy requires -i <uuid>".into())),
         },
         MetarecordVerb::Delete { force } => {
             let sel =

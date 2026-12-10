@@ -1,0 +1,58 @@
+title: Copying a metarecord
+tags: [[Data model]] [[Command line]]
+kind: reference
+aliases: copy derived-file reencode
+summary: mf metarecord copy puts a file made outside the repository in place with a copy of a record's fields — the record first, then the file, then a refresh — so a re-encoded video keeps what was written about the original.
+
+A file derived from another — a video re-encoded to a format the graphics card
+decodes, a picture resized — is the same work as its original: its tags, its rating,
+its description are the original's. Made by hand in the repository, it arrives as a
+stranger, with nothing but what the file says of itself. `mf metarecord copy` puts it
+in place ''with'' a copy of the original's fields:
+
+```
+mf -n films metarecord -i 3f2a… copy --file /tmp/film.mkv --to ~/films/film.1080p.mkv
+```
+
+It prints the new record's uuid. The file given to `--file` is ''moved'', not copied:
+it is meant to be made outside the repository, in a temporary directory.
+
+!! What is copied
+
+Every field but the `mfr_*` ones ([[Reserved fields]]): the user's fields, the
+references, and the `mf_*` fields that steer the daemon (`mf_schema`, an own
+`mf_watch`…). The `mfr_*` fields describe the file, not the work — its path, size and
+dates, its hashes, its embedded metadata ([[Embedded metadata]]), its duplicate group
+— and the new file gets its own: a refresh writes its stat fields at once, a scoped
+reconcile ([[Scoped reconcile]]) then reads its MIME type and embedded metadata.
+
+Fields are copied as they are. Saying that one file derives from the other — a
+`reencoded_from` reference, say — is the caller's business: the copy writes nothing
+of its own.
+
+!! The order
+
+Kept from [[Moving records to another repository]]:
+
+# the checks: the record is not a directory nor a duplicate group, `--file` is a regular file, nothing is at `--to` (on disk, or a record placed there), and `--to`'s directory has a record — when it has none, record it first (`mf metarecord add --parents --path DIR`, [[Recording a path]]);
+# the record is created at the path the file is about to take ([[POST /repos/:repo/metarecords/bulk]]);
+# the file is moved there — a rename, or a copy then delete across filesystems;
+# the record is refreshed ([[Refreshing a record]]), and a scoped reconcile started.
+
+The watcher finds the record already at the path the file arrives at and has nothing
+to create; the refresh has written what its echo would. A file that appeared first
+would be recorded by the watcher on its own, and the copy would collide with that
+record.
+
+When the file cannot be moved — a permission, a full disk — the record is deleted
+and the file stays where it was: nothing is left half done. A check that fails
+touches nothing either.
+
+!! Why a command, not a script's steps
+
+A script could create the record, move the file and refresh it itself — but only in
+that order, and taking the record back on a failure. Two of the steps exist in no
+other command (a record at a path where no file is yet; a refresh), and their only
+correct use is this sequence: one command holds it. `mf move` was not stretched to
+do it: it moves records between two repositories and keeps their uuids, where a copy
+stays in one and needs a new uuid.

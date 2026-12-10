@@ -7,6 +7,7 @@ pub mod config;
 pub mod config_sync;
 pub mod context;
 pub mod coordinated_revert;
+pub mod copying;
 pub mod daemon_client;
 pub mod date;
 pub mod doc_gen;

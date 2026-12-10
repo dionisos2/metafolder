@@ -1,0 +1,22 @@
+title: $:/mf/gen/CLI command/mf metarecord copy
+catalog: CLI command
+target: mf metarecord copy
+summary: Put a file in place with a copy of the selected metarecord's fields (needs -i): every field but the mfr_* ones, which the new file gets from itself. Prints the new metarecord's UUID
+
+!! Reference
+
+```
+Put a file in place with a copy of the selected metarecord's fields (needs -i): every field but the mfr_* ones, which the new file gets from itself. Prints the new metarecord's UUID
+
+Usage: mf metarecord copy --file <FILE> --to <PATH>
+
+Options:
+      --file <FILE>
+          The file to put in place, made outside the repository; it is moved
+
+      --to <PATH>
+          Where it lands in the repository; its directory must have a metarecord, and nothing may be there yet
+
+  -h, --help
+          Print help
+```
