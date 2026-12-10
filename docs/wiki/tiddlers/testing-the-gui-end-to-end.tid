@@ -152,7 +152,7 @@ message of the command before it.
 It needs the binaries and the frontend built ([[Building]]), the configuration
 installed (the GUI reads its panels from it — [[Updating the configuration]]), and
 `Xvfb` or a display; the keyboard scenarios need `Xvfb`, `xdotool` and `node`. `--unsandboxed` passes `--allow-unsandboxed-webview`, for a container that
-forbids WebKit's sandbox ([[Sandboxing the media decoders]]). `--decode-in-webview` passes the GUI's own, so the web view decodes as off Linux; the `posters` and `pdf-pages` scenarios check either path ([[Decoding media in the web view]]). A full run takes about three
+forbids WebKit's sandbox ([[Sandboxing the media decoders]]). `--decode-in-webview` passes the GUI's own, so the web view decodes as off Linux; the `posters` and `pdf-pages` scenarios check either path ([[Decoding media in the web view]]). The `reencode` scenario re-encodes a small clip it makes; with `E2E_REENCODE_CLIP` naming a video this machine plays badly (an AV1 4K one), it goes through the viewer's warning and its button and stops a second run from the task bar ([[Re-encoding a video]]). A full run takes about three
 minutes on an idle machine. It is not part of `scripts/dev/check.sh`, which runs
 without a display. `METAFOLDER_BIN_DIR` (default `target/debug`) names the directory of
 the binaries; [[Measuring coverage]] points it at instrumented ones, and the run ends

@@ -57,7 +57,7 @@
 #   script-escape script-sizes script-workspaces errors picker refs hierarchy hierarchy-form prompt history
 #   keybindings keybindings-pick validate-keys open-with tab-close close-layout pick-button suggested-key config-files walk open-viewers
 #   edit-text slideshow context-menu open-tree-node shell-line shell-cwd repos-memory help-keys help-cursor hints zoom order user-commands
-#   settle macro clipboard saved-workspaces posters pdf-pages, and
+#   settle macro clipboard saved-workspaces posters pdf-pages reencode, and
 #   devtools last (it takes the inspector the clicking scenarios drive).
 #   --unsandboxed  pass --allow-unsandboxed-webview to the GUI (a container
 #                  that forbids WebKit's sandbox; never on real data)
@@ -94,7 +94,7 @@ done
     || SCENARIOS=(undo-redo log-panel activity mass-delete duplicates duplicate-keep duplicate-walk orphans trash remove field-keys reconcile ignore sync repos list folder-list panel-txn reveal layout script script-escape script-sizes script-workspaces
         errors picker refs hierarchy hierarchy-form prompt history keybindings keybindings-pick validate-keys open-with tab-close close-layout
         pick-button suggested-key walk open-viewers edit-text slideshow context-menu open-tree-node shell-line shell-cwd repos-memory
-        help-keys help-cursor zoom refresh order user-commands settle macro paste clipboard saved-workspaces posters pdf-pages devtools)
+        help-keys help-cursor zoom refresh order user-commands settle macro paste clipboard saved-workspaces posters pdf-pages reencode devtools)
 
 # shellcheck source=lib/daemon-fixture.sh
 . scripts/dev/lib/daemon-fixture.sh
@@ -2256,6 +2256,81 @@ scenario_posters() {
     assert "posters: made by $who, kept in the repository" until_ok 20 \
         posters_at_least "$least" "$REPO_DIR"
     assert "posters: none of them blank" posters_at_least 0 "$REPO_DIR"
+}
+
+# Re-encoding a video (doc "Re-encoding a video"): media:reencode puts the new
+# file beside the original, tied to it both ways. With E2E_REENCODE_CLIP — a
+# video this machine plays badly, an AV1 4K one — the run also goes through the
+# viewer's warning and its button, typing the arguments, and stops a second run
+# from the task bar; without, a small clip is made and taken with `all`.
+scenario_reencode() {
+    needs_clicks reencode || return 0
+    if ! command -v ffmpeg >/dev/null || ! command -v bwrap >/dev/null; then
+        printf 'SKIP reencode: needs ffmpeg and bwrap (the re-encoding is confined)\n'
+        return 0
+    fi
+    new_repo reencode
+    mkdir -p "$REPO_DIR/films"
+    local film="$REPO_DIR/films/film.webm"
+    if [ -n "${E2E_REENCODE_CLIP:-}" ]; then
+        ffmpeg -loglevel error -t 8 -i "$E2E_REENCODE_CLIP" -map 0 -c copy "$film" \
+            || die "ffmpeg cut"
+    else
+        ffmpeg -loglevel error -f lavfi -i testsrc=duration=2:size=160x120:rate=10 \
+            -c:v libvpx -pix_fmt yuv420p "$film" || die "ffmpeg webm"
+    fi
+    local uuid
+    uuid=$(df_mf metarecord add --parents --path "$film") || die "record film"
+    df_mf metarecord -i "$uuid" field add rating:int=4 >/dev/null || die "rating"
+    show_panel left viewer view:refresh viewer
+    select_path "$film"
+
+    local made="$REPO_DIR/films/film.240p.h264.mkv"
+    if mfg media-probe "$film" | grep -q '^slow'; then
+        run viewer:play-pause
+        assert "reencode: the warning offers it" until_ok 60 \
+            shows '#media-warning button' 'Re-encode'
+        if $KEYBOARD; then
+            click '#media-warning button' 'Re-encode'
+            assert "reencode: the button asks the codec" until_ok 10 \
+                shows '.command-input .prompt' 'codec'
+            typed h264
+            keys Return
+            assert "reencode: then the height" until_ok 10 \
+                shows '.command-input .prompt' 'height'
+            typed 240p
+            keys Return
+        else
+            run media:reencode h264 240p
+        fi
+    else
+        run media:reencode h264 240p all
+    fi
+    assert "reencode: the new file is made beside the original" until_ok 300 test -s "$made"
+    local new=""
+    reencode_recorded() { new=$(df_mf uuid "$made" 2>/dev/null) && [ -n "$new" ] \
+        && [ "$(df_mf metarecord -i "$uuid" field get reencoded_as 2>/dev/null)" = "$new" ]; }
+    assert "reencode: the original names its re-encoding" until_ok 60 reencode_recorded
+    assert_eq "reencode: the copy names its original" "$uuid" \
+        "$(df_mf metarecord -i "$new" field get reencoded_from)"
+    assert_eq "reencode: the copy has the original's fields" 4 \
+        "$(df_mf metarecord -i "$new" field get rating)"
+    assert_eq "reencode: in h264, 240 high" "h264,240" "$(ffprobe -v error -select_streams v:0 \
+        -show_entries stream=codec_name,height -of csv=p=0 "$made")"
+
+    [ -n "${E2E_REENCODE_CLIP:-}" ] || return 0
+    # A second run, stopped from the task bar: nothing of it stays.
+    mfg command --timeout-ms 600000 "media:reencode vp9 keep all" >"$WORK/reencode.out" 2>&1 &
+    local runner=$!
+    assert "reencode: the run shows in the task bar, stoppable" until_ok 60 \
+        shows '.task-bar .stop'
+    click '.task-bar .stop'
+    wait "$runner"
+    assert "reencode: stopped, it says so" until_ok 10 shows '.status-bar' 'stopped'
+    assert_eq "reencode: nothing of the stopped run is left" "" \
+        "$(cd "$REPO_DIR/films" && ls -A | grep -v -x -e film.webm -e film.240p.h264.mkv)"
+    assert_eq "reencode: the original still names one re-encoding" "$new" \
+        "$(df_mf metarecord -i "$uuid" field get reencoded_as)"
 }
 
 # A PDF's pages in the viewer (doc "Document preview"): drawn by poppler, or,
