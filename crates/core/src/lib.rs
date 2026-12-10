@@ -21,13 +21,16 @@ pub mod metarecord;
 pub mod moving;
 pub mod order;
 pub mod os_bytes;
+pub mod proc;
 pub mod progress;
 pub mod query;
 #[cfg(feature = "git")]
 pub mod repo_config;
 #[cfg(feature = "git")]
 pub mod repo_init;
+pub mod sandbox;
 pub mod scripts;
+pub mod seccomp;
 pub mod simplified;
 pub mod slowlog;
 pub mod sync;

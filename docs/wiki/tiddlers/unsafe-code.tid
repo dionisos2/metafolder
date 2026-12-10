@@ -12,12 +12,12 @@ it is sound.
 
 * ''A system call goes through `rustix`'', which wraps it safely (typed descriptors, a `Result`), or through `std` where it has the call (`File::try_lock` is the store's `flock`). `libc` is for what `rustix` cannot do safely: the calls between `fork` and `exec`, setting a signal disposition, and what `rustix` does not wrap — which the broker gathers in `watchd/src/sys.rs`, one safe function each.
 * ''Every block says why it is sound'', in a `// SAFETY:` comment just above it. Clippy's `undocumented_unsafe_blocks`, set for the workspace in the root `Cargo.toml`, fails [[Static checks]] on one that does not.
-* ''A crate with no unsafe code forbids it'' (`#![forbid(unsafe_code)]`): the CLI, the bench, the query oracle. `core` denies it, and allows it at its two exceptions.
+* ''A crate with no unsafe code forbids it'' (`#![forbid(unsafe_code)]`): the CLI, the bench, the query oracle. `core` denies it, and allows it at its exceptions.
 
 !! What is left, and why
 
 |!Where |!What |!Why it cannot be safe |
-|`gui` `sandbox.rs`, `shell_session.rs` |the `pre_exec` hooks |the closure runs in the child between `fork` and `exec`, where only async-signal-safe calls are allowed — no allocation, no lock — and the compiler cannot check that |
+|`core` `sandbox.rs`, `gui` `shell_session.rs` |the `pre_exec` hooks |the closure runs in the child between `fork` and `exec`, where only async-signal-safe calls are allowed — no allocation, no lock — and the compiler cannot check that |
 |`gui` `lib.rs`, `sandbox.rs` |`std::env::set_var` |another thread could read the environment meanwhile; done at startup, before any |
 |`daemon` `kvstore/`, `sync/`; `core` `trash.rs` |opening and resizing an LMDB map; removing the tables of an older format |the file is mapped in memory: it must be opened once per process, and nothing may write to it behind the map ([[Storage safety]]); a table removed must have no other handle open |
 |`core` `file_identity.rs`, `daemon` `fs_meta.rs`, `kvstore/mod.rs` (Windows) |a file's id, its number of names, its volume's filesystem, the free space |`std` keeps them unstable or has none, and `windows-sys` is the raw call: an out-structure filled by `GetFileInformationByHandleEx` or `GetVolumeInformationByHandleW`, a count by `GetDiskFreeSpaceExW` |

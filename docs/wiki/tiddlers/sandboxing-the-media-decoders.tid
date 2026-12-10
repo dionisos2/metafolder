@@ -17,7 +17,7 @@ browsing a directory. So every decoder is confined.
 `ffmpeg` (video posters, `GET /thumbnail`), `ffprobe` (the kind of a container of an
 unlisted brand, and a video's duration for its poster, [[GUI file endpoints]]), `pdftoppm` and `pdfinfo` (document
 tiles and previews, `GET /document*`) and `gst-discoverer-1.0` (the codec probe,
-`GET /__media-probe`) run under `bwrap` (`crates/gui/src/sandbox.rs`):
+`GET /__media-probe`) run under `bwrap` (`crates/core/src/sandbox.rs`, shared by the GUI and `mf`):
 
 * no network, no shared IPC, PID or user namespace, an empty environment, a read-only system;
 * ''only the examined file'' bound, read-only — plus, for the two renderers, a fresh empty scratch directory, the one thing they may write. Not the thumbnail cache: a compromised decoder could otherwise rewrite every other file's poster (which the WebView then decodes) or fill the disk. The caller takes the one PNG it expects out of the scratch directory (a non-empty regular file; a symlink is refused) and deletes the rest;
@@ -25,7 +25,7 @@ tiles and previews, `GET /document*`) and `gst-discoverer-1.0` (the codec probe,
 
 They ''fail closed'': no sandbox, no helper, and the panel falls back to a glyph.
 
-A ''syscall filter'' (seccomp, `crates/gui/src/seccomp.rs`, given to
+A ''syscall filter'' (seccomp, `crates/core/src/seccomp.rs`, given to
 `bwrap --add-seccomp-fd`) bounds what a decoder asks of the kernel, which `bwrap`
 does not: namespace creation is refused (`unshare`, `setns`, `clone` with a
 `CLONE_NEW*` flag, the mount calls) — a user namespace hands a process every

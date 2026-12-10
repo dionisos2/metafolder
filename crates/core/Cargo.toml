@@ -22,6 +22,12 @@ git2 = { version = "0.21", default-features = false, optional = true }
 toml_edit = { version = "0.25", optional = true }
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
+# The calls between fork and exec of a sandboxed helper (sandbox.rs), which run
+# in an `unsafe` pre_exec hook; the syscall filter's memfd goes through rustix.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+rustix = { version = "1", features = ["fs", "process"] }
+
 [target.'cfg(not(unix))'.dependencies]
 # The session token's randomness off Unix (no /dev/urandom); already built for uuid.
 getrandom = "0.4"
