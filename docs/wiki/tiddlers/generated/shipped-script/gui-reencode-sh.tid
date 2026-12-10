@@ -1,0 +1,31 @@
+title: $:/mf/gen/Shipped script/gui-reencode.sh
+catalog: Shipped script
+target: gui-reencode.sh
+summary: Re-encode the videos the GUI plays badly, keeping their metadata.
+
+!! Reference
+
+```
+Summary: Re-encode the videos the GUI plays badly, keeping their metadata.
+Re-encode videos into a codec the graphics card decodes, or at a smaller size,
+in the running metafolder GUI (doc "Re-encoding a video"). Each new file is
+put beside its original with a copy of the original's fields
+(doc "Copying a metarecord"), and the two are tied by references:
+`reencoded_as` on the original, `reencoded_from` on the copy.
+
+By default only the videos the GUI would play badly are taken — those its
+codec probe calls slow (`mf gui media-probe`); `--all` takes every video of
+the scope. A video that is itself a re-encoding, or that already has one, is
+left alone.
+
+The scope is a query (doc "A query is the scope"): the argument, or, without
+one, the checked selection or the query the list shows, asked. The codec and
+the size are asked when not given.
+
+Each video is re-encoded into a temporary directory under the cache, outside
+the repository, then put in place by `mf metarecord copy`: the watcher never
+sees a half-written file. A failure on one video is reported and the next one
+goes on.
+
+Usage: gui-reencode.sh [--all] [--codec hevc|h264|vp9] [--height N|keep] [<query>]
+```

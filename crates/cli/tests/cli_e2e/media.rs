@@ -121,3 +121,22 @@ fn test_reencode_reports_its_progress_on_request() {
     let (done, total) = last.unwrap()["progress ".len()..].split_once('/').expect("done/total");
     assert!(done.parse::<f64>().unwrap() > 0.0 && total.parse::<f64>().unwrap() > 0.0);
 }
+
+#[test]
+fn test_reencode_takes_paths_relative_to_where_it_runs() {
+    let dir = temp_dir("reencode_relative");
+    let Some(_input) = clip(&dir) else {
+        eprintln!("skipping: ffmpeg or the sandbox is not available");
+        return;
+    };
+    std::fs::create_dir(dir.join("out")).unwrap();
+    // From elsewhere than the sandbox's working directory, which is `/`.
+    let out = Command::new(env!("CARGO_BIN_EXE_mf"))
+        .current_dir(&dir)
+        .args(["media", "reencode", "clip.webm", "--codec", "h264", "--out", "out/clip.mkv"])
+        .env("XDG_CONFIG_HOME", config_xdg())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(video_stream(&dir.join("out/clip.mkv")).0, "h264");
+}

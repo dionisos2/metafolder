@@ -21,7 +21,7 @@
 #   df_mf <args…>           call the real mf against the fixture daemon
 #   df_tags <uuid>          the record's positive tag paths (one per line)
 #   df_neg  <uuid>          the record's negative tag paths
-#   hy_reset / hy_input / hy_prompt / hy_query / hy_log  drive + inspect the stub
+#   hy_reset / hy_input / hy_prompt / hy_query / hy_slow / hy_log  drive + inspect the stub
 
 DF_PORT=""
 DF_REPO=""
@@ -132,6 +132,13 @@ case "$sig" in
                       # state, set with `hy_selected`.
                       [ -f "$HY_DIR/selected" ] && cat "$HY_DIR/selected"
                       exit 0 ;;
+    "gui media-probe"*)  # Slow when the file's name was listed with
+                         # `hy_slow`; otherwise it plays (nothing printed).
+                         f=${*: -1}; f=${f##*/}
+                         if [ -f "$HY_DIR/slow" ] && grep -qxF -- "$f" "$HY_DIR/slow"; then
+                             printf 'slow\tstub: too slow\n'
+                         fi
+                         exit 0 ;;
     "gui "*)       exit 0 ;;   # layout/view/message/workspace: no-op success
     *)             exec "$HYBRID_REAL_MF" -p "$HYBRID_PORT" "$@" ;;
 esac
@@ -140,7 +147,9 @@ SHIM
     PATH="$bin:$PATH"; export PATH
 }
 
-hy_reset() { : >"$HY_DIR/log"; rm -f "$HY_DIR/input" "$HY_DIR/prompt" "$HY_DIR/query" "$HY_DIR/selected"; }
+hy_reset() { : >"$HY_DIR/log"; rm -f "$HY_DIR/input" "$HY_DIR/prompt" "$HY_DIR/query" "$HY_DIR/selected" "$HY_DIR/slow"; }
+# The file names `mf gui media-probe` calls slow; every other file plays.
+hy_slow() { local f; for f in "$@"; do printf '%s\n' "$f" >>"$HY_DIR/slow"; done; }
 # What `mf gui query` answers (the query the GUI is showing). Unset = exit 1,
 # "nothing published"; an empty string = the empty query, every metarecord.
 hy_query() { printf '%s\n' "${1-}" >"$HY_DIR/query"; }

@@ -170,6 +170,10 @@ pub fn reencode(
     try_card: bool,
     progress: &mut dyn FnMut(f64),
 ) -> Result<Outcome, String> {
+    // Absolute, both: the sandbox binds them at the same paths and runs ffmpeg
+    // from `/`, where a relative `usr/a.webm` would land on its own `/usr`.
+    let input =
+        &crate::fsentry::canonical(input).map_err(|e| format!("{}: {e}", input.display()))?;
     let meta = std::fs::metadata(input).map_err(|e| format!("{}: {e}", input.display()))?;
     if !meta.is_file() {
         return Err(format!("{} is not a file", input.display()));
@@ -181,6 +185,7 @@ pub fn reencode(
         return Err(format!("{} names no file", output.display()));
     };
     let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
+    let dir = &crate::fsentry::canonical(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let scratch = Scratch::new(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let made = scratch.dir().join(name);
     let mut outcome = Outcome::default();
