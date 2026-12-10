@@ -1,0 +1,11 @@
+title: job:stop
+tags: [[GUI command]]
+kind: reference
+summary: Stop a long command of the GUI's (the newest that can be, by default)
+
+Stops a long command of the GUI's own — one shown in the task bar with a ''■'' beside it
+([[Status bar and task bar]]), such as a re-encoding ([[media:reencode]]). Without an
+argument, the newest of the focused workspace that can be stopped; with a job's
+number, that one. The entry says ''stopping'' until the command has ended: what it
+was doing is stopped where that is safe, and what it had finished stays. A command
+that cannot be stopped shows no ''■'', and is refused.

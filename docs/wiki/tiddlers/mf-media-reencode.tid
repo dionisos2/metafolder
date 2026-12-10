@@ -9,3 +9,11 @@ Re-encodes a video by a confined `ffmpeg`, by the graphics card when it can
 ```
 mf media reencode film.webm --out /tmp/film.1080p.hevc.mkv --height 1080
 ```
+
+With `-i UUID` (repeatable) or `-q QUERY`, the videos of the repository, each put
+beside its original with a copy of its fields, tied to it by `reencoded_from` /
+`reencoded_as`:
+
+```
+mf media reencode -q 'mfr_path:value MATCHES "^films/"' --height 1080
+```

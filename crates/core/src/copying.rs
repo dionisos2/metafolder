@@ -29,6 +29,10 @@ pub struct CopyRequest {
     pub file: PathBuf,
     /// Where it lands, in the `mfr_path` convention (`/videos/a.mkv`).
     pub dest: TreePath,
+    /// Fields the copy gets in place of the source's of the same name.
+    pub set: Vec<(String, Value)>,
+    /// Fields of the source the copy does not get.
+    pub unset: Vec<String>,
 }
 
 /// What a copy did.
@@ -95,7 +99,10 @@ pub fn copy_record(client: &dyn DaemonClient, req: &CopyRequest) -> Result<CopyR
 
     let mut copied: Vec<_> = fields
         .into_iter()
-        .filter(|(n, _)| is_copied(n))
+        .filter(|(n, _)| {
+            is_copied(n) && !req.unset.contains(n) && !req.set.iter().any(|(set, _)| set == n)
+        })
+        .chain(req.set.iter().cloned())
         .map(|(n, v)| json!({"name": n, "value": v}))
         .collect();
     let position = Value::TreeRef { parent: Some(parent), name };

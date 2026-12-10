@@ -122,3 +122,52 @@ describe('viewer panel — the file being loaded', () => {
     expect(viewer.querySelector('img')?.getAttribute('src')).toContain('photo.jpg');
   });
 });
+
+describe('viewer panel — a video played badly', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => ({
+        ok: true,
+        status: 200,
+        json: async () =>
+          url.includes('__media-support')
+            ? { video: true, audio: true, missing: [] }
+            : url.includes('__media-probe')
+              ? { missing: [], slow: 'slow playback expected: av1 by the processor' }
+              : {},
+        arrayBuffer: async () => new ArrayBuffer(0),
+      })),
+    );
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('the warning offers to re-encode it (media:reencode)', async () => {
+    // jsdom plays nothing.
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const root = shadowRoot();
+    const { api, select } = stub(async () => ({ is_dir: false, kind: 'video' }));
+    const invoked: unknown[] = [];
+    api.commands.invoke = ((parts: unknown) => {
+      invoked.push(parts);
+      return null;
+    }) as never;
+    const mod = await import('../../default-config/panel-types/viewer/main.js');
+    await mod.mount(root, api as never);
+    select('/film.webm');
+    await vi.advanceTimersByTimeAsync(100);
+    // Nothing is probed before playback is asked for: the poster stands in.
+    root.querySelector<HTMLButtonElement>('.media-poster')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    const warning = root.getElementById('media-warning')!;
+    expect(warning.hidden).toBe(false);
+    expect(warning.textContent).toContain('slow playback expected');
+    const button = warning.querySelector('button')!;
+    expect(button.textContent).toContain('Re-encode');
+    button.click();
+    expect(invoked).toEqual([['media:reencode']]);
+  });
+});

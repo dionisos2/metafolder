@@ -140,3 +140,116 @@ fn test_reencode_takes_paths_relative_to_where_it_runs() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(video_stream(&dir.join("out/clip.mkv")).0, "h264");
 }
+
+// ── mf media reencode -q / -i: records re-encoded beside their files ───────
+
+use super::moving::{field_of, set_field, tracked_file};
+
+/// A repository holding the clip at `rel`, recorded; returns (repo, root, uuid).
+fn repo_with_clip(prefix: &str, rel: &str) -> Option<(String, TempDir, String)> {
+    let scratch = temp_dir(&format!("{prefix}_src"));
+    let clip = clip(&scratch)?;
+    let (repo, root) = init_repo(prefix);
+    let uuid = tracked_file(&repo, &root, rel, &std::fs::read(clip).unwrap());
+    Some((repo, root, uuid))
+}
+
+fn reencode_records(repo: &str, cache: &std::path::Path, args: &[&str]) -> Out {
+    let mut all = vec!["-u", repo, "media", "reencode", "--codec", "h264", "--height", "48"];
+    all.extend_from_slice(args);
+    mf_full(&all, None, &[("XDG_CACHE_HOME", cache.to_str().unwrap())], true)
+}
+
+fn values_of(repo: &str, uuid: &str, field: &str) -> Vec<String> {
+    let out = mf(&["-u", repo, "metarecord", "-i", uuid, "field", "get", field]);
+    out.stdout.lines().map(str::to_string).collect()
+}
+
+#[test]
+fn test_reencode_records_beside_their_files_tied_both_ways() {
+    let Some((repo, root, film)) = repo_with_clip("rr_basic", "films/film.webm") else {
+        eprintln!("skipping: ffmpeg or the sandbox is not available");
+        return;
+    };
+    set_field(&repo, &film, "rating:int=5");
+    tracked_file(&repo, &root, "films/notes.txt", b"not a video");
+    let cache = temp_dir("rr_basic_cache");
+
+    let out = reencode_records(&repo, &cache, &["-q", "mfr_type = \"file\""]);
+    assert_ok(&out);
+
+    let made = root.join("films/film.48p.h264.mkv");
+    assert_eq!(video_stream(&made), ("h264".to_string(), "48".to_string()));
+    let new = mf(&["-u", &repo, "uuid", made.to_str().unwrap()]).stdout.trim().to_string();
+    assert!(is_hex_uuid(&new), "the new file has its record");
+    assert_eq!(field_of(&repo, &new, "rating"), serde_json::json!(5));
+    assert_eq!(values_of(&repo, &new, "reencoded_from"), std::slice::from_ref(&film));
+    assert_eq!(values_of(&repo, &film, "reencoded_as"), std::slice::from_ref(&new));
+    assert!(!root.join("films/notes.48p.h264.mkv").exists(), "only videos");
+    let left: Vec<_> = walk(&cache);
+    assert!(left.is_empty(), "nothing left in the cache: {left:?}");
+
+    // Again: neither the original, which has its re-encoding, nor the copy.
+    let out = reencode_records(&repo, &cache, &["-q", "mfr_type = \"file\""]);
+    assert_ok(&out);
+    assert_eq!(values_of(&repo, &film, "reencoded_as"), [new]);
+    assert!(out.stderr.contains("no video"), "{}", out.stderr);
+}
+
+#[test]
+fn test_reencode_records_named_are_taken_even_when_already_reencoded() {
+    let Some((repo, root, film)) = repo_with_clip("rr_named", "film.webm") else {
+        eprintln!("skipping: ffmpeg or the sandbox is not available");
+        return;
+    };
+    let cache = temp_dir("rr_named_cache");
+    assert_ok(&reencode_records(&repo, &cache, &["-i", &film]));
+    let first = values_of(&repo, &film, "reencoded_as");
+
+    let out = mf_full(
+        &["-u", &repo, "media", "reencode", "--codec", "h264", "-i", &film],
+        None,
+        &[("XDG_CACHE_HOME", cache.to_str().unwrap())],
+        true,
+    );
+    assert_ok(&out);
+    let second = mf(&["-u", &repo, "uuid", root.join("film.h264.mkv").to_str().unwrap()]);
+    let second = second.stdout.trim().to_string();
+    let all = values_of(&repo, &film, "reencoded_as");
+    assert_eq!(all.len(), 2, "two re-encodings: {all:?}");
+    assert!(all.contains(&first[0]) && all.contains(&second));
+    // The copy does not claim the original's other re-encoding.
+    assert_eq!(values_of(&repo, &second, "reencoded_as"), Vec::<String>::new());
+}
+
+#[test]
+fn test_reencode_records_reports_a_taken_name_and_goes_on() {
+    let Some((repo, root, film)) = repo_with_clip("rr_taken", "a.webm") else {
+        eprintln!("skipping: ffmpeg or the sandbox is not available");
+        return;
+    };
+    let other = tracked_file(&repo, &root, "b.webm", &std::fs::read(root.join("a.webm")).unwrap());
+    std::fs::write(root.join("a.48p.h264.mkv"), b"mine").unwrap();
+    let cache = temp_dir("rr_taken_cache");
+
+    let out = reencode_records(&repo, &cache, &["-q", "mfr_type = \"file\""]);
+    assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+    assert!(out.stderr.contains("a.48p.h264.mkv already exists"), "{}", out.stderr);
+    assert_eq!(std::fs::read(root.join("a.48p.h264.mkv")).unwrap(), b"mine");
+    assert_eq!(values_of(&repo, &film, "reencoded_as"), Vec::<String>::new());
+    assert_eq!(values_of(&repo, &other, "reencoded_as").len(), 1, "the next one went on");
+}
+
+/// Every file under `dir`, recursively.
+fn walk(dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(walk(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}

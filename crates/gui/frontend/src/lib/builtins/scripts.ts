@@ -5,6 +5,7 @@ import { registerArgs } from "../commandArgs";
 import { reloadUserCommands } from "../commandRegistry";
 import { dispatch, runShell, surfacePanel } from "../commands";
 import { invoke } from "../ipc";
+import { jobs, jobToStop } from "../jobs";
 import { macroEntry, macros } from "../macro";
 import { shellQuote } from "../placeholders";
 import { status } from "../status";
@@ -197,6 +198,16 @@ export const scriptsBuiltins: Builtins = {
       kill: false,
       question: activeQuestion()?.id ?? null,
     });
+  },
+  "job:stop": async (args, context) => {
+    // A long command of the GUI's own (doc "Status bar and task bar"): the one
+    // named, or the newest of this workspace that can be stopped.
+    const id = context.ws ? jobToStop(jobs.list(), context.ws, args[0] ?? null) : null;
+    if (id === null || !jobs.stop(id)) {
+      await status("no running command of this workspace can be stopped");
+      return;
+    }
+    await status("stopping…", "info");
   },
   "script:kill": async (args) => {
     // Ctrl+escape during a question: the same, with SIGKILL — for a script

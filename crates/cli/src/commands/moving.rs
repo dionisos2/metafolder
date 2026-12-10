@@ -88,6 +88,8 @@ pub fn copy_record(ctx: &Ctx, uuid: &str, file: &Path, to: &Path) -> Result<i32,
         source,
         file: file.to_path_buf(),
         dest,
+        set: Vec::new(),
+        unset: Vec::new(),
     };
     let report = metafolder_core::copying::copy_record(&ctx.client, &req).map_err(CliError::Op)?;
     for warning in &report.warnings {

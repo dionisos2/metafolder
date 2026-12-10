@@ -1,22 +1,28 @@
 title: $:/mf/gen/CLI command/mf media reencode
 catalog: CLI command
 target: mf media reencode
-summary: Re-encode a video by ffmpeg, confined like every decoder of your files: by the graphics card when it can, else by the processor. The sound and the subtitles are copied as they are
+summary: Re-encode a video by ffmpeg, confined like every decoder of your files: by the graphics card when it can, else by the processor. The sound and the subtitles are copied as they are. With `-i`/`-q`, the videos of the repository, each put beside its original with a copy of its fields
 
 !! Reference
 
 ```
-Re-encode a video by ffmpeg, confined like every decoder of your files: by the graphics card when it can, else by the processor. The sound and the subtitles are copied as they are
+Re-encode a video by ffmpeg, confined like every decoder of your files: by the graphics card when it can, else by the processor. The sound and the subtitles are copied as they are. With `-i`/`-q`, the videos of the repository, each put beside its original with a copy of its fields
 
-Usage: mf media reencode [OPTIONS] --out <FILE> <FILE>
+Usage: mf media reencode [OPTIONS] [FILE]
 
 Arguments:
-  <FILE>
+  [FILE]
           The video to re-encode; it is left as it is
 
 Options:
       --out <FILE>
           The file to make; it must not exist. Its extension names the container (.mkv takes any sound)
+
+  -i, --uuid <UUID>
+          Re-encode these videos of the repository, even when already re-encoded
+
+  -q, --query <QUERY>
+          Re-encode the videos this query selects, but those already re-encoded and the re-encodings
 
       --codec <CODEC>
           The codec of the new video

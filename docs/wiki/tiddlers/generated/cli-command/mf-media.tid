@@ -11,7 +11,7 @@ Media files: re-encode a video (needs no daemon)
 Usage: mf media <COMMAND>
 
 Commands:
-  reencode  Re-encode a video by ffmpeg, confined like every decoder of your files: by the graphics card when it can, else by the processor. The sound and the subtitles are copied as they are
+  reencode  Re-encode a video by ffmpeg, confined like every decoder of your files: by the graphics card when it can, else by the processor. The sound and the subtitles are copied as they are. With `-i`/`-q`, the videos of the repository, each put beside its original with a copy of its fields
   help      Print this message or the help of the given subcommand(s)
 
 Options:

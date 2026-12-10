@@ -5,6 +5,14 @@ use std::ffi::OsString;
 use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use serde_json::{json, Value as Json};
+use uuid::Uuid;
+
+use crate::daemon_client::DaemonClient;
+use crate::metarecord::{TreeName, TreePath, Value};
+use crate::moving::{hex, repo_base, resolve};
 
 use crate::sandbox::{Limits, Scratch, Spec};
 
@@ -169,6 +177,7 @@ pub fn reencode(
     target: Target,
     try_card: bool,
     progress: &mut dyn FnMut(f64),
+    stop: &AtomicBool,
 ) -> Result<Outcome, String> {
     // Absolute, both: the sandbox binds them at the same paths and runs ffmpeg
     // from `/`, where a relative `usr/a.webm` would land on its own `/usr`.
@@ -191,8 +200,9 @@ pub fn reencode(
     let mut outcome = Outcome::default();
     let node = if try_card { render_node() } else { None };
     if let Some(node) = node {
-        match run(input, &made, target, Some(&node), meta.len(), progress) {
+        match run(input, &made, target, Some(&node), meta.len(), progress, stop) {
             Ok(()) => outcome.by_card = true,
+            Err(why) if why == STOPPED => return Err(why),
             Err(why) => {
                 let _ = std::fs::remove_file(&made);
                 outcome.card_failure = Some(why);
@@ -200,7 +210,7 @@ pub fn reencode(
         }
     }
     if !outcome.by_card {
-        run(input, &made, target, None, meta.len(), progress)?;
+        run(input, &made, target, None, meta.len(), progress, stop)?;
     }
     // What ffmpeg left must be a non-empty regular file — never a link.
     let left = std::fs::symlink_metadata(&made).is_ok_and(|m| m.is_file() && m.len() > 0);
@@ -218,7 +228,11 @@ fn run(
     node: Option<&Path>,
     input_len: u64,
     progress: &mut dyn FnMut(f64),
+    stop: &AtomicBool,
 ) -> Result<(), String> {
+    if stop.load(Ordering::Relaxed) {
+        return Err(STOPPED.into());
+    }
     let scratch = output.parent().unwrap_or(Path::new("/"));
     let mut spec = Spec::new("ffmpeg")
         .args(ffmpeg_args(input, output, target, node))
@@ -246,7 +260,14 @@ fn run(
         tail
     });
     if let Some(stdout) = child.stdout.take() {
+        // ffmpeg reports twice a second: a stop is seen within that.
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if stop.load(Ordering::Relaxed) {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = said.join();
+                return Err(STOPPED.into());
+            }
             if let Some(seconds) = progress_seconds(&line) {
                 progress(seconds);
             }
@@ -259,6 +280,220 @@ fn run(
     } else {
         Err(format!("ffmpeg failed ({status}): {}", tail.join(" / ")))
     }
+}
+
+/// What a stopped re-encoding fails with.
+pub const STOPPED: &str = "stopped";
+
+// ── Re-encoding records, beside their files ─────────────────────────────────
+
+/// The videos of a repository: by their MIME type, or — a file the watcher
+/// recorded and no reconcile has read yet has none — by their extension.
+pub const VIDEOS: &str = r#"mfr_type = "file" AND (mfr_mime MATCHES "^video/" OR (mfr_mime IS UNKNOWN AND mfr_path:value MATCHES "(?i)\.(webm|mkv|mp4|m4v|mov|avi|wmv|flv|ogv|ts|m2ts|mts|3gp)$"))"#;
+
+/// Neither a re-encoding nor an original that has one.
+pub const FRESH: &str = "reencoded_from IS UNKNOWN AND reencoded_as IS UNKNOWN";
+
+/// A video to re-encode: its record, and its path in the repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Video {
+    pub uuid: Uuid,
+    pub path: TreePath,
+}
+
+fn ir(dsl: &str) -> Result<Json, String> {
+    serde_json::to_value(crate::dsl::parse_query(dsl)?).map_err(|e| e.to_string())
+}
+
+/// The videos `query` (IR; `null` for every record) selects, by path; with
+/// `fresh_only`, those neither re-encoded nor re-encodings ([`FRESH`]).
+pub fn videos(
+    client: &dyn DaemonClient,
+    repo: Uuid,
+    query: &Json,
+    fresh_only: bool,
+) -> Result<Vec<Video>, String> {
+    let mut operands = vec![ir(VIDEOS)?];
+    if !query.is_null() {
+        operands.push(query.clone());
+    }
+    if fresh_only {
+        operands.push(ir(FRESH)?);
+    }
+    let resp = client
+        .post(
+            &format!("{}/query/fields/resolve-tree", repo_base(repo)),
+            &json!({"query": {"type": "and", "operands": operands}, "field": "mfr_path"}),
+        )
+        .map_err(|e| e.message)?;
+    let mut out: Vec<Video> = resp
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(uuid, paths)| {
+            let uuid = Uuid::parse_str(uuid).ok()?;
+            let path = crate::sync::lookup::paths_in(paths).into_iter().next()?;
+            Some(Video { uuid, path })
+        })
+        .collect();
+    out.sort_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()));
+    Ok(out)
+}
+
+/// The re-encoding's name: the original's, its extension replaced by the size
+/// and the codec — `film.webm` → `film.1080p.hevc.mkv`.
+pub fn reencoded_name(name: &[u8], target: Target) -> Vec<u8> {
+    let stem = match name.iter().rposition(|b| *b == b'.') {
+        Some(dot) if dot > 0 => &name[..dot],
+        _ => name,
+    };
+    let mut out = stem.to_vec();
+    if let Some(h) = target.height {
+        out.extend_from_slice(format!(".{h}p").as_bytes());
+    }
+    out.extend_from_slice(format!(".{}.mkv", target.codec.name()).as_bytes());
+    out
+}
+
+/// Where a run re-encodes before putting the file in place: under the cache,
+/// outside every repository — not `/tmp`, often held in memory, for a film
+/// takes gigabytes.
+pub fn work_parent() -> Option<PathBuf> {
+    let cache = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
+    Some(cache.join("metafolder").join("reencode"))
+}
+
+/// A video re-encoded and put in place.
+#[derive(Debug, Clone)]
+pub struct Placed {
+    /// The new record.
+    pub uuid: Uuid,
+    /// Its path in the repository.
+    pub path: TreePath,
+    pub outcome: Outcome,
+}
+
+/// Re-encodes `video` of `repo` (rooted at `root`) in `work`, then puts it
+/// beside its original with a copy of its fields (doc "Copying a metarecord"):
+/// the copy gets `reencoded_from`, the original one more `reencoded_as`.
+/// Nothing is overwritten; a failure leaves the repository as it was.
+#[allow(clippy::too_many_arguments)]
+pub fn reencode_record(
+    client: &dyn DaemonClient,
+    repo: Uuid,
+    root: &Path,
+    video: &Video,
+    target: Target,
+    try_card: bool,
+    work: &Path,
+    progress: &mut dyn FnMut(f64),
+    stop: &AtomicBool,
+) -> Result<Placed, String> {
+    let Some((Some(dir), name)) = video.path.split_last() else {
+        return Err(format!("{} names no file", video.path.display()));
+    };
+    let new_name = TreeName::from_bytes(reencoded_name(name.as_bytes(), target));
+    let dest = crate::moving::dest_path(&dir, &new_name);
+    let dest_abs = crate::fsentry::join_tree(root, &dest)?;
+    let taken = resolve(client, repo, "mfr_path", &dest).map_err(|e| e.to_string())?.is_some();
+    if taken || std::fs::symlink_metadata(&dest_abs).is_ok() {
+        return Err(format!("{} already exists", dest.display()));
+    }
+    let input = crate::fsentry::join_tree(root, &video.path)?;
+    let out = crate::fsentry::join_tree(work, &crate::moving::dest_path(&"/".into(), &new_name))?;
+    let outcome = reencode(&input, &out, target, try_card, progress, stop)?;
+    let req = crate::copying::CopyRequest {
+        repo,
+        source: video.uuid,
+        file: out.clone(),
+        dest: dest.clone(),
+        set: vec![("reencoded_from".into(), Value::Ref(video.uuid))],
+        unset: vec!["reencoded_as".into()],
+    };
+    let copied = crate::copying::copy_record(client, &req).inspect_err(|_| {
+        let _ = std::fs::remove_file(&out);
+    })?;
+    client
+        .post(
+            &format!("{}/metarecords/{}/fields", repo_base(repo), hex(video.uuid)),
+            &json!({"name": "reencoded_as", "value": Value::Ref(copied.uuid)}),
+        )
+        .map_err(|e| {
+            format!("{} made, but not tied to its original: {}", dest.display(), e.message)
+        })?;
+    Ok(Placed { uuid: copied.uuid, path: dest, outcome })
+}
+
+/// What a run over several videos did.
+#[derive(Debug, Default)]
+pub struct RunReport {
+    pub placed: Vec<Placed>,
+    /// The videos left as they were, and why.
+    pub failed: Vec<(TreePath, String)>,
+    /// Stopped before the end: the videos after the one stopped were not tried.
+    pub stopped: bool,
+}
+
+/// Where a run is, for its progress: the video (its index in the list) and
+/// the seconds of it done, of how many when known.
+#[derive(Debug, Clone, Copy)]
+pub struct Step<'a> {
+    pub index: usize,
+    pub video: &'a Video,
+    pub seconds: f64,
+    pub total: Option<f64>,
+}
+
+/// Re-encodes `videos` of `repo` one after the other ([`reencode_record`]), in
+/// a work directory of its own under [`work_parent`] removed at the end. A
+/// failure is reported and the next video tried; a stop ends the run.
+pub fn reencode_videos(
+    client: &dyn DaemonClient,
+    repo: Uuid,
+    videos: &[Video],
+    target: Target,
+    try_card: bool,
+    progress: &mut dyn FnMut(Step),
+    stop: &AtomicBool,
+) -> Result<RunReport, String> {
+    let root = crate::moving::repo_root(client, repo).map_err(|e| e.to_string())?;
+    let root = crate::fsentry::canonical(&root).map_err(|e| format!("{}: {e}", root.display()))?;
+    let parent = work_parent().ok_or("no cache directory: set HOME or XDG_CACHE_HOME")?;
+    let work =
+        crate::sandbox::Scratch::new(&parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    let mut report = RunReport::default();
+    for (index, video) in videos.iter().enumerate() {
+        if stop.load(Ordering::Relaxed) {
+            report.stopped = true;
+            break;
+        }
+        let input = crate::fsentry::join_tree(&root, &video.path)?;
+        let total = duration(&input);
+        progress(Step { index, video, seconds: 0.0, total });
+        let mut report_seconds = |seconds: f64| progress(Step { index, video, seconds, total });
+        match reencode_record(
+            client,
+            repo,
+            &root,
+            video,
+            target,
+            try_card,
+            work.dir(),
+            &mut report_seconds,
+            stop,
+        ) {
+            Ok(placed) => report.placed.push(placed),
+            Err(why) if why == STOPPED => {
+                report.stopped = true;
+                break;
+            }
+            Err(why) => report.failed.push((video.path.clone(), why)),
+        }
+    }
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -335,6 +570,22 @@ mod tests {
         assert!(args.contains(&"-n".to_string()), "never overwrites: {args:?}");
         assert_eq!(after(&args, "-progress"), Some("pipe:1"));
         assert_eq!(args.last().map(String::as_str), Some("/out/a.mkv"));
+    }
+
+    #[test]
+    fn the_new_name_says_the_size_and_the_codec() {
+        let hevc_1080 = Target { codec: Codec::Hevc, height: Some(1080) };
+        assert_eq!(reencoded_name(b"film.webm", hevc_1080), b"film.1080p.hevc.mkv");
+        let h264 = Target { codec: Codec::H264, height: None };
+        assert_eq!(reencoded_name(b"a.b.mp4", h264), b"a.b.h264.mkv");
+        assert_eq!(reencoded_name(b"noext", h264), b"noext.h264.mkv");
+        assert_eq!(reencoded_name(b".hidden", h264), b".hidden.h264.mkv");
+    }
+
+    #[test]
+    fn the_videos_query_parses() {
+        ir(VIDEOS).unwrap();
+        ir(FRESH).unwrap();
     }
 
     #[test]

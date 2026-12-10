@@ -1,0 +1,9 @@
+title: $:/mf/gen/GUI command/job:stop
+catalog: GUI command
+target: job:stop
+summary: Stop a long command of the GUI's (the newest that can be, by default)
+
+!! Reference
+
+* Defined by the shell (a builtin)
+* No default key

@@ -19,7 +19,6 @@ suites=(
     test-gui-tag-classify.sh
     test-template-sort-folder.sh
     test-gui-unwatch-folder.sh
-    test-gui-reencode.sh         # real daemon + real re-encoding; SKIPs without them
     test-scripts-integration.sh  # real daemon; SKIPs if binaries not built
 )
 

@@ -5,6 +5,7 @@
 import { editingBuiltins } from "./editing";
 import { helpBuiltins } from "./help";
 import { layoutBuiltins } from "./layout";
+import { mediaBuiltins } from "./media";
 import { repositoryBuiltins } from "./repository";
 import { scriptsBuiltins } from "./scripts";
 import type { Builtins } from "./types";
@@ -20,6 +21,7 @@ export function builtinFamilies(): Record<string, Builtins> {
     help: helpBuiltins,
     scripts: scriptsBuiltins,
     repository: repositoryBuiltins,
+    media: mediaBuiltins,
   };
 }
 

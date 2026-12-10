@@ -335,6 +335,14 @@ registerArgs("script:stop", [
   },
 ]);
 
+registerArgs("job:stop", [
+  {
+    name: "job",
+    optional: true,
+    prompt: () => "Stop which job? (empty: the newest that can be stopped)",
+  },
+]);
+
 registerArgs("script:kill", [
   {
     name: "task",

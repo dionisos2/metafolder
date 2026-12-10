@@ -313,9 +313,19 @@ export async function mount(root, metafolder) {
   // A playback-quality warning shown above the viewer, or null to clear it.
   // Unlike `placeholder`, this does not replace the preview: the file does
   // play, it just plays badly, and hiding it would be worse than the warning.
-  /** @param {string|null} text */
-  function setMediaWarning(text) {
-    mediaWarning.textContent = text ?? '';
+  // A slow one offers to re-encode the file (doc "Re-encoding a video"): the
+  // command asks the codec and the size, and acts on what is shown.
+  /** @param {string|null} text @param {boolean} [reencode] */
+  function setMediaWarning(text, reencode = false) {
+    mediaWarning.replaceChildren(text ?? '');
+    if (text !== null && reencode) {
+      const button = el('button', { type: 'button', title: 'media:reencode' }, 'Re-encode…');
+      button.addEventListener('click', () => {
+        button.blur();
+        void metafolder.commands.invoke(['media:reencode']);
+      });
+      mediaWarning.append(' ', button);
+    }
     mediaWarning.hidden = text === null;
   }
 
@@ -750,7 +760,7 @@ export async function mount(root, metafolder) {
     // for a broken file — the symptom that motivated this check. Its picture
     // freezes once the decoder falls behind: the stall watch below skips it
     // ahead.
-    if (probe && probe.slow) setMediaWarning(probe.slow);
+    if (probe && probe.slow) setMediaWarning(probe.slow, true);
     // Read the resume position before building the element, so that everything
     // the first frame depends on is already known when loading starts.
     const stored = kind === 'video' ? await loadResume() : null;

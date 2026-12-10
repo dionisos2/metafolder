@@ -343,14 +343,23 @@ enum Command {
 enum MediaCommand {
     /// Re-encode a video by ffmpeg, confined like every decoder of your files:
     /// by the graphics card when it can, else by the processor. The sound and
-    /// the subtitles are copied as they are
+    /// the subtitles are copied as they are. With `-i`/`-q`, the videos of the
+    /// repository, each put beside its original with a copy of its fields
     Reencode {
         /// The video to re-encode; it is left as it is
-        file: PathBuf,
+        #[arg(required_unless_present_any = ["uuid", "query"], requires = "out")]
+        file: Option<PathBuf>,
         /// The file to make; it must not exist. Its extension names the
         /// container (.mkv takes any sound)
         #[arg(long, value_name = "FILE")]
-        out: PathBuf,
+        out: Option<PathBuf>,
+        /// Re-encode these videos of the repository, even when already re-encoded
+        #[arg(short = 'i', long = "uuid", value_name = "UUID", conflicts_with_all = ["file", "out", "query"])]
+        uuid: Vec<String>,
+        /// Re-encode the videos this query selects, but those already
+        /// re-encoded and the re-encodings
+        #[arg(short = 'q', long, value_name = "QUERY", conflicts_with_all = ["file", "out"])]
+        query: Option<String>,
         /// The codec of the new video
         #[arg(long, value_enum, default_value = "hevc")]
         codec: ReencodeCodec,
@@ -1844,14 +1853,35 @@ fn dispatch(ctx: &Ctx, command: Command) -> CmdResult {
         },
         Command::Script { command } => dispatch_script(command.unwrap_or(ScriptCommand::List)),
         Command::Media { command } => match command {
-            MediaCommand::Reencode { file, out, codec, height, processor, progress } => {
+            MediaCommand::Reencode {
+                file,
+                out,
+                uuid,
+                query,
+                codec,
+                height,
+                processor,
+                progress,
+            } => {
                 let codec = match codec {
                     ReencodeCodec::Hevc => metafolder_core::reencode::Codec::Hevc,
                     ReencodeCodec::H264 => metafolder_core::reencode::Codec::H264,
                     ReencodeCodec::Vp9 => metafolder_core::reencode::Codec::Vp9,
                 };
                 let target = metafolder_core::reencode::Target { codec, height };
-                commands::reencode(&file, &out, target, !processor, progress)
+                match (file, out) {
+                    (Some(file), Some(out)) => {
+                        commands::reencode(&file, &out, target, !processor, progress)
+                    }
+                    _ => commands::reencode_records(
+                        ctx,
+                        &uuid,
+                        query.as_deref(),
+                        target,
+                        !processor,
+                        progress,
+                    ),
+                }
             }
         },
         Command::Gui { gui_url, command } => dispatch_gui(gui_url, command),

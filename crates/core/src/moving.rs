@@ -251,7 +251,7 @@ fn query_all(client: &dyn DaemonClient, repo: Uuid, query: &Json) -> Result<Vec<
     }
 }
 
-pub(crate) fn repo_root(client: &dyn DaemonClient, repo: Uuid) -> Result<PathBuf, MoveError> {
+pub fn repo_root(client: &dyn DaemonClient, repo: Uuid) -> Result<PathBuf, MoveError> {
     let info = client.get(&repo_base(repo))?;
     info["root"]
         .as_str()

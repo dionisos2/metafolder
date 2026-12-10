@@ -1,8 +1,8 @@
 title: Re-encoding a video
-tags: [[Command line]] Security
+tags: [[Command line]] [[viewer panel]] Security
 kind: reference
 aliases: reencode transcode
-summary: mf media reencode re-encodes a video by ffmpeg in the helper sandbox — by the graphics card when it can, else by the processor — into a codec the card decodes, at a smaller size if asked.
+summary: media:reencode in the GUI and mf media reencode re-encode a video by ffmpeg in the helper sandbox — by the graphics card when it can, else by the processor — into a codec the card decodes, at a smaller size if asked, the new file beside the original with a copy of its fields.
 
 A video the graphics card cannot decode plays badly in the GUI
 ([[Why a stream the processor decodes warns as slow]]). Re-encoded into a codec the
@@ -18,8 +18,49 @@ mf media reencode film.webm --out /tmp/film.h264.mkv --codec h264 --processor
 * `--out` must not exist: nothing is ever overwritten. The input is left as it is.
 * `--progress` prints `progress <seconds done>/<seconds in all>` lines on stdout, for a script's progress bar.
 
-It needs no daemon and records nothing: putting the new file in the repository
-with the original's fields is [[Copying a metarecord]]'s.
+So used, on a file, it needs no daemon and records nothing.
+
+!! The videos of a repository
+
+```
+mf media reencode -q 'mfr_path:value MATCHES "^films/"' --height 1080
+mf media reencode -i 0f3c… -i 77ab… --codec h264
+```
+
+With `-i` (the records named) or `-q` (a query), it re-encodes videos of the
+repository, one after the other, and puts each beside its original
+([[Copying a metarecord]]):
+
+* named after it, the size and the codec in place of its extension —
+  `film.webm` gives `film.1080p.hevc.mkv`;
+* with a copy of its fields, and `reencoded_from` naming the original; the original
+  gets one more `reencoded_as` naming the copy. A copy does not inherit its
+  original's `reencoded_as`.
+* `-q` leaves out a video that has a re-encoding already, and a re-encoding:
+  run again, it does not do the same work twice. `-i` takes the ones named as they
+  are, to make another size.
+* A video is told by its MIME type, or by its extension when no reconcile has read
+  its type yet; the rest is skipped.
+* It is re-encoded under `~/.cache/metafolder/reencode` — out of every repository,
+  and not in `/tmp`, often held in memory, for a film takes gigabytes — then moved
+  in place. A name already taken, on disk or in the store, is a failure for that
+  video: nothing is overwritten, and the next one is tried. `mf` exits `1` when
+  one failed, and prints the new records' uuids.
+
+!! In the GUI: media:reencode
+
+<<cmd "media:reencode">> does the same on the metarecords checked, or without any,
+on the one highlighted — what the [[viewer panel]] shows. It asks the codec and the
+height (`keep`, `2160p`, `1080p`, `720p`, `480p`); a third argument, `all`, takes
+every video asked, else only those the GUI would play badly
+([[Why a stream the processor decodes warns as slow]]), as it judges before playing
+them. The viewer's warning ''slow playback expected'' has a ''Re-encode…'' button
+running it on the file shown.
+
+It runs in the task bar ([[Status bar and task bar]]), the video and the seconds
+done showing, and the ''■'' beside it ([[job:stop]]) stops it: the `ffmpeg` at work
+is killed, its partial file removed, and the videos already done stay. What was made,
+and what failed and why, goes to the message log.
 
 !! By the graphics card, else the processor
 

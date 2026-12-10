@@ -35,6 +35,7 @@ pub mod orphan;
 pub mod proc;
 pub mod recent;
 pub mod reconcile;
+pub mod reencoding;
 pub mod repo_init;
 pub mod sandbox;
 pub mod saved_workspaces;
@@ -200,6 +201,16 @@ fn register_builtins(registry: &CommandRegistry) {
         ("macro:save", "Save the last recorded macro as a user command, user:<name>", false),
         ("script:stop", "Ask the running script to stop (the one asking, by default)", true),
         ("script:kill", "Kill the running script outright (the one asking, by default)", true),
+        (
+            "media:reencode",
+            "Re-encode the checked videos (or the one shown) that play badly, each beside its original",
+            true,
+        ),
+        (
+            "job:stop",
+            "Stop a long command of the GUI's (the newest that can be, by default)",
+            true,
+        ),
         ("pick:confirm", "Confirm the value picker's selection", true),
         ("pick:cancel", "Cancel the value picker", true),
         // Generic panel commands (doc "Generic panel commands"): one command
@@ -730,6 +741,8 @@ pub fn run(options: Options) {
             repo_init::repo_init,
             order::order_run,
             moving::move_run,
+            reencoding::media_reencode,
+            reencoding::media_reencode_stop,
             tag::tag_answer,
             ignore::ignore_presets,
             ignore::ignore_current,

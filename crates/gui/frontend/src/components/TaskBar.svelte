@@ -149,6 +149,16 @@
           <progress class="bar" value={j.done} max={j.total}></progress>
           <span class="counts">{j.done}/{j.total}</span>
         {/if}
+        {#if j.stoppable}
+          <button
+            class="stop"
+            title="Stop it (job:stop {j.id})"
+            onclick={(event) => {
+              (event.currentTarget as HTMLElement).blur();
+              void dispatch(`job:stop ${j.id}`);
+            }}>■</button
+          >
+        {/if}
       </div>
     {/each}
     {#each scripts as s (s.task)}
@@ -216,6 +226,17 @@
     color: var(--mf-fg-dim, #8a8a96);
     font: inherit;
     cursor: pointer;
+  }
+  .stop {
+    padding: 0 4px;
+    border: none;
+    background: none;
+    color: var(--mf-fg-dim, #8a8a96);
+    font: inherit;
+    cursor: pointer;
+  }
+  .stop:hover {
+    color: var(--mf-error, #e06c75);
   }
   .hide:hover {
     color: var(--mf-fg, #d8d8e0);

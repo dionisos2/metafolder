@@ -1,0 +1,9 @@
+title: $:/mf/gen/GUI command/media:reencode
+catalog: GUI command
+target: media:reencode
+summary: Re-encode the checked videos (or the one shown) that play badly, each beside its original
+
+!! Reference
+
+* Defined by the shell (a builtin)
+* No default key

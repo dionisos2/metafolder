@@ -67,6 +67,7 @@
 "script:run" = "B"
 "script:stop" = "B"
 "script:kill" = "C"
+"job:stop" = "B"
 "script-keys:toggle" = "B"
 "answer:send" = "D"
 "macro:toggle-recording" = "B"
@@ -245,6 +246,7 @@
 # ── Repositories and maintenance ─────────────────────────────────────────────
 "mf:order" = "B"
 "mf:move" = "D"
+"media:reencode" = "D"
 "reconcile:run" = "D"
 "repos:init" = "D"
 "repos:open-init" = "D"

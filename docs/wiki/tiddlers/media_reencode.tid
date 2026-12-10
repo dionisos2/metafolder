@@ -1,0 +1,11 @@
+title: media:reencode
+tags: [[GUI command]]
+kind: reference
+summary: Re-encode the checked videos (or the one shown) that play badly, each beside its original
+
+`media:reencode <codec> <height> [all]` re-encodes the metarecords checked, or
+without any the one highlighted — what the viewer shows — into `hevc`, `h264` or
+`vp9`, at a height (`keep` for the original's). Without `all`, only the videos the
+GUI would play badly. Each new file goes beside its original with a copy of its
+fields, the two tied by `reencoded_from` and `reencoded_as`. It runs in the task bar,
+where <<cmd "job:stop">> stops it ([[Re-encoding a video]]).
