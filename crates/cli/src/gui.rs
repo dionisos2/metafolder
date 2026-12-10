@@ -326,6 +326,31 @@ pub fn message(
 
 /// Prints the recorded bench measures as pretty JSON, or clears the buffer
 /// (the driver script clears before each scenario, then reads after it).
+/// `mf gui media-probe PATH` — how the GUI would play the file, asked of its
+/// codec probe (`GET /__media-probe`, doc "Why a stream the processor decodes
+/// warns as slow"): one `slow<TAB>why` line, one `missing<TAB>decoder` line per
+/// decoder it lacks, nothing when it plays.
+pub fn media_probe(ctx: &GuiCtx, path: &std::path::Path) -> Result<i32, CliError> {
+    let path =
+        std::path::absolute(path).map_err(|e| CliError::Op(format!("{}: {e}", path.display())))?;
+    let query = match path.to_str() {
+        Some(text) => vec![("path", text.to_string())],
+        None => {
+            let bytes = metafolder_core::metarecord::TreePath::from_path(&path);
+            let hex: String = bytes.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
+            vec![("path_bytes", hex)]
+        }
+    };
+    let probe = ctx.client.get("/__media-probe", &query)?;
+    if let Some(why) = probe["slow"].as_str() {
+        println!("slow\t{why}");
+    }
+    for decoder in probe["missing"].as_array().into_iter().flatten().filter_map(|d| d.as_str()) {
+        println!("missing\t{decoder}");
+    }
+    Ok(0)
+}
+
 pub fn bench(ctx: &GuiCtx, clear: bool) -> Result<i32, CliError> {
     if clear {
         ctx.client.post("/gui/bench/clear", &json!({}))?;

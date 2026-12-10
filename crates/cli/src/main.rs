@@ -1440,6 +1440,13 @@ enum GuiCommand {
         #[arg(long)]
         task: Option<String>,
     },
+    /// Say how the GUI would play a media file: `slow<TAB>why` when its
+    /// decoder is too slow for it, `missing<TAB>decoder` per decoder it lacks,
+    /// nothing when it plays
+    MediaProbe {
+        /// The file
+        path: PathBuf,
+    },
     /// Print the recorded bench measures (JSON), or clear the buffer
     Bench {
         /// Empty the bench buffer instead of printing it
@@ -2309,6 +2316,7 @@ fn dispatch_gui(gui_url: Option<String>, command: GuiCommand) -> CmdResult {
         GuiCommand::Message { text, workspace, timeout_ms } => {
             gui::message(&gui_ctx, &text, workspace.as_deref(), timeout_ms)
         }
+        GuiCommand::MediaProbe { path } => gui::media_probe(&gui_ctx, &path),
         GuiCommand::Bench { clear } => gui::bench(&gui_ctx, clear),
         GuiCommand::Command { invocation, timeout_ms, confirm } => {
             let confirm = confirm.map(|answer| answer == "yes");

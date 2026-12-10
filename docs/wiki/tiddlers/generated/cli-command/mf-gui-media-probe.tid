@@ -1,0 +1,20 @@
+title: $:/mf/gen/CLI command/mf gui media-probe
+catalog: CLI command
+target: mf gui media-probe
+summary: Say how the GUI would play a media file: `slow<TAB>why` when its decoder is too slow for it, `missing<TAB>decoder` per decoder it lacks, nothing when it plays
+
+!! Reference
+
+```
+Say how the GUI would play a media file: `slow<TAB>why` when its decoder is too slow for it, `missing<TAB>decoder` per decoder it lacks, nothing when it plays
+
+Usage: mf gui media-probe <PATH>
+
+Arguments:
+  <PATH>
+          The file
+
+Options:
+  -h, --help
+          Print help
+```

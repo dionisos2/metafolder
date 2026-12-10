@@ -1,0 +1,18 @@
+title: mf gui media-probe
+tags: [[CLI command]] [[Scripting the GUI]]
+kind: reference
+summary: Say how the GUI would play a media file: `slow<TAB>why` when its decoder is too slow for it, `missing<TAB>decoder` per decoder it lacks, nothing when it plays
+
+Asks the GUI's codec probe how it would play a file — the verdict behind the viewer's
+''slow playback expected'' ([[Why a stream the processor decodes warns as slow]]):
+
+```
+$ mf gui media-probe film.webm
+slow	AV1 3840×2160 at 60 fps is decoded by the processor, which cannot keep up: …
+```
+
+One `slow` line when the decoder GStreamer would pick is too slow for the stream, one
+`missing` line per decoder the system lacks, nothing when the file plays. The verdict
+is this machine's: another card decodes other codecs. Where the web view decodes
+(off Linux) nothing is probed and nothing is printed. A script picks the videos worth
+re-encoding with it ([[Re-encoding a video]]).

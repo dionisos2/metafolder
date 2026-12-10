@@ -154,6 +154,21 @@ fn start_stub(input_response: Json_, prompt_response: Json_) -> StubGui {
                 }),
             )
             .route(
+                "/__media-probe",
+                // A path naming its verdict: `slow` in it is a slow stream,
+                // `missing` one lacking a decoder, anything else plays.
+                get(|Query(q): Query<std::collections::HashMap<String, String>>| async move {
+                    let path = q.get("path").cloned().unwrap_or_default();
+                    if path.contains("slow") {
+                        Json(json!({"missing": [], "slow": "AV1 3840×2160 at 60 fps is slow"}))
+                    } else if path.contains("missing") {
+                        Json(json!({"missing": ["AV1 decoder"], "slow": null}))
+                    } else {
+                        Json(json!({"missing": [], "slow": null}))
+                    }
+                }),
+            )
+            .route(
                 "/gui/workspaces/{id}/messages",
                 get(|Path(id): Path<String>| async move { stub_messages(&id) }),
             )
@@ -741,4 +756,20 @@ fn test_gui_command_confirm_takes_yes_or_no() {
     let out = mf_gui(&gui, &["command", "--confirm", "maybe", "metarecord:trash"]);
     assert_eq!(out.code, 2, "stderr: {}", out.stderr);
     assert!(command_bodies(&gui).is_empty());
+}
+
+#[test]
+fn test_gui_media_probe_says_how_a_file_would_play() {
+    let gui = stub();
+    let out = mf_gui(&gui, &["media-probe", "/films/slow film.webm"]);
+    assert_ok(&out);
+    assert_eq!(out.stdout, "slow\tAV1 3840×2160 at 60 fps is slow\n");
+
+    let out = mf_gui(&gui, &["media-probe", "/films/missing.webm"]);
+    assert_ok(&out);
+    assert_eq!(out.stdout, "missing\tAV1 decoder\n");
+
+    let out = mf_gui(&gui, &["media-probe", "/films/fine.mkv"]);
+    assert_ok(&out);
+    assert_eq!(out.stdout, "", "a file that plays prints nothing");
 }
