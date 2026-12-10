@@ -197,6 +197,8 @@ mod hash;
 pub use hash::*;
 mod ignore;
 pub use ignore::*;
+mod media;
+pub use media::*;
 mod moving;
 pub use moving::*;
 mod orphans;

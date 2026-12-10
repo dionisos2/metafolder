@@ -1,0 +1,52 @@
+title: Re-encoding a video
+tags: [[Command line]] Security
+kind: reference
+aliases: reencode transcode
+summary: mf media reencode re-encodes a video by ffmpeg in the helper sandbox — by the graphics card when it can, else by the processor — into a codec the card decodes, at a smaller size if asked.
+
+A video the graphics card cannot decode plays badly in the GUI
+([[Why a stream the processor decodes warns as slow]]). Re-encoded into a codec the
+card decodes, or at a smaller size, it plays smoothly.
+
+```
+mf media reencode film.webm --out /tmp/film.1080p.hevc.mkv --height 1080
+mf media reencode film.webm --out /tmp/film.h264.mkv --codec h264 --processor
+```
+
+* `--codec` — `hevc` (default), `h264` or `vp9`. `--height` scales the picture, the width following; without it the size is kept.
+* The first video stream is re-encoded; the sound and the subtitles are copied as they are. `.mkv` takes any of them; another container may refuse a stream.
+* `--out` must not exist: nothing is ever overwritten. The input is left as it is.
+* `--progress` prints `progress <seconds done>/<seconds in all>` lines on stdout, for a script's progress bar.
+
+It needs no daemon and records nothing: putting the new file in the repository
+with the original's fields is [[Copying a metarecord]]'s.
+
+!! By the graphics card, else the processor
+
+The card is tried first (`hevc_vaapi`, `h264_vaapi`, `vp9_vaapi`, through VA-API):
+the processor still decodes the original and scales it, the card encodes. When the
+card cannot — no render node, a codec it does not encode — the processor does it
+(`libx265`, `libx264`, `libvpx-vp9`), much slower, and `mf` says why on stderr.
+`--processor` skips the card.
+
+Measured on an Intel HD 620 with ten seconds of a 4K 60 fps AV1 video: 34 s kept at
+4K, 22 s at 1080p — the processor's AV1 decoding sets the pace.
+
+The quality is a constant one (`-global_quality` on the card, `-crf` on the
+processor), chosen to look like the original rather than to be small.
+
+!! Confined
+
+`ffmpeg` decodes the file, so it runs in the helper sandbox like every decoder of
+your files ([[Sandboxing the media decoders]]): the input bound read-only, a fresh
+scratch directory beside `--out` the only place it may write, nothing else of yours,
+no network. Two things differ from the GUI's helpers:
+
+* ''The graphics card.'' The render nodes (`/dev/dri`) are bound, and `/sys`
+  read-only, where the video driver finds which card it drives. Only when the card
+  is tried.
+* ''The limits.'' No bound on CPU time — a film takes hours — 8 GiB of address
+  space for a 4K picture, and a written file of at most four times the input plus
+  1 GiB.
+
+No sandbox, no re-encoding: `mf` refuses rather than decode unconfined.

@@ -23,6 +23,7 @@ mod copying;
 mod coverage_pass;
 mod duplicates;
 mod log;
+mod media;
 mod moving;
 mod query;
 mod records;

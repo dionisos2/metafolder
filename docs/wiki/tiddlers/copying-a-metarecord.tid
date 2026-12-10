@@ -1,7 +1,7 @@
 title: Copying a metarecord
 tags: [[Data model]] [[Command line]]
 kind: reference
-aliases: copy derived-file reencode
+aliases: copy derived-file
 summary: mf metarecord copy puts a file made outside the repository in place with a copy of a record's fields — the record first, then the file, then a refresh — so a re-encoded video keeps what was written about the original.
 
 A file derived from another — a video re-encoded to a format the graphics card

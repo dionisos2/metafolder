@@ -1,0 +1,7 @@
+title: mf media
+tags: [[CLI command]] [[Command line]]
+kind: reference
+summary: Media files: re-encode a video (needs no daemon)
+
+Commands on media files that need no daemon: `mf media reencode`
+([[Re-encoding a video]]).

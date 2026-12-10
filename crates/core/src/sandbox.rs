@@ -51,6 +51,9 @@ pub struct Spec {
     pub env: Vec<(&'static str, OsString)>,
     /// What it may consume (memory, CPU, bytes written).
     pub limits: Limits,
+    /// Whether it reaches the graphics card: the render nodes, and `/sys`
+    /// read-only, where the video drivers find what card it is.
+    pub gpu: bool,
 }
 
 impl Spec {
@@ -62,6 +65,7 @@ impl Spec {
             read_write: Vec::new(),
             env: Vec::new(),
             limits: Limits::default(),
+            gpu: false,
         }
     }
 
@@ -87,6 +91,13 @@ impl Spec {
 
     pub fn read_write(mut self, path: &Path) -> Self {
         self.read_write.push(path.to_path_buf());
+        self
+    }
+
+    /// Lets it reach the graphics card ([`Spec::gpu`]), to encode or decode
+    /// there. A card the system has not is simply absent inside.
+    pub fn gpu(mut self) -> Self {
+        self.gpu = true;
         self
     }
 
@@ -124,6 +135,14 @@ fn bwrap_args(spec: &Spec, seccomp_fd: Option<i32>) -> Vec<OsString> {
     }
     push("--dev");
     push("/dev");
+    if spec.gpu {
+        push("--dev-bind-try");
+        push("/dev/dri");
+        push("/dev/dri");
+        push("--ro-bind-try");
+        push("/sys");
+        push("/sys");
+    }
     push("--tmpfs");
     push("/tmp");
 
@@ -480,6 +499,23 @@ mod tests {
         assert!(args
             .windows(3)
             .any(|w| w[0] == "--setenv" && w[1] == "GST_REGISTRY" && w[2] == "/tmp/registry.bin"));
+    }
+
+    #[test]
+    fn test_no_graphics_card_unless_asked() {
+        let args = strings(&Spec::new("ffmpeg"));
+        assert!(!args.iter().any(|arg| arg.starts_with("/dev/dri") || arg == "/sys"), "{args:?}");
+    }
+
+    #[test]
+    fn test_the_graphics_card_is_its_render_nodes_and_a_read_only_sys() {
+        let args = strings(&Spec::new("ffmpeg").gpu());
+        assert!(has_bind(&args, "--dev-bind-try", "/dev/dri"), "{args:?}");
+        assert!(has_bind(&args, "--ro-bind-try", "/sys"), "{args:?}");
+        // After the minimal /dev, or the bind would be hidden by it.
+        let dev = args.windows(2).position(|w| w[0] == "--dev" && w[1] == "/dev").expect("--dev");
+        let dri = args.iter().position(|arg| arg == "--dev-bind-try").expect("dri");
+        assert!(dev < dri);
     }
 
     // --- The syscall filter: what a compromised decoder may ask the kernel.

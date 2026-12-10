@@ -318,6 +318,11 @@ enum Command {
         #[command(subcommand)]
         command: Option<ScriptCommand>,
     },
+    /// Media files: re-encode a video (needs no daemon)
+    Media {
+        #[command(subcommand)]
+        command: MediaCommand,
+    },
     /// Drive the GUI through its scripting HTTP API
     Gui {
         /// GUI base URL (default: gui-port from the GUI config.toml)
@@ -332,6 +337,40 @@ enum Command {
         #[command(subcommand)]
         command: SyncCommand,
     },
+}
+
+#[derive(Subcommand)]
+enum MediaCommand {
+    /// Re-encode a video by ffmpeg, confined like every decoder of your files:
+    /// by the graphics card when it can, else by the processor. The sound and
+    /// the subtitles are copied as they are
+    Reencode {
+        /// The video to re-encode; it is left as it is
+        file: PathBuf,
+        /// The file to make; it must not exist. Its extension names the
+        /// container (.mkv takes any sound)
+        #[arg(long, value_name = "FILE")]
+        out: PathBuf,
+        /// The codec of the new video
+        #[arg(long, value_enum, default_value = "hevc")]
+        codec: ReencodeCodec,
+        /// The new height in pixels, the width following (default: kept)
+        #[arg(long)]
+        height: Option<u32>,
+        /// Never try the graphics card
+        #[arg(long)]
+        processor: bool,
+        /// Print `progress <seconds done>/<seconds in all>` lines on stdout
+        #[arg(long)]
+        progress: bool,
+    },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum ReencodeCodec {
+    Hevc,
+    H264,
+    Vp9,
 }
 
 #[derive(Subcommand)]
@@ -1797,6 +1836,17 @@ fn dispatch(ctx: &Ctx, command: Command) -> CmdResult {
             SchemaCommand::Show => commands::schema_show(ctx),
         },
         Command::Script { command } => dispatch_script(command.unwrap_or(ScriptCommand::List)),
+        Command::Media { command } => match command {
+            MediaCommand::Reencode { file, out, codec, height, processor, progress } => {
+                let codec = match codec {
+                    ReencodeCodec::Hevc => metafolder_core::reencode::Codec::Hevc,
+                    ReencodeCodec::H264 => metafolder_core::reencode::Codec::H264,
+                    ReencodeCodec::Vp9 => metafolder_core::reencode::Codec::Vp9,
+                };
+                let target = metafolder_core::reencode::Target { codec, height };
+                commands::reencode(&file, &out, target, !processor, progress)
+            }
+        },
         Command::Gui { gui_url, command } => dispatch_gui(gui_url, command),
         Command::Sync { command } => dispatch_sync(ctx, command),
     }

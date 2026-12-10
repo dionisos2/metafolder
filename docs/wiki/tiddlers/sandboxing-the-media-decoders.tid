@@ -25,6 +25,9 @@ tiles and previews, `GET /document*`) and `gst-discoverer-1.0` (the codec probe,
 
 They ''fail closed'': no sandbox, no helper, and the panel falls back to a glyph.
 
+`mf media reencode` runs its `ffmpeg` in the same sandbox, with the graphics card
+bound and the time limit lifted ([[Re-encoding a video]]).
+
 A ''syscall filter'' (seccomp, `crates/core/src/seccomp.rs`, given to
 `bwrap --add-seccomp-fd`) bounds what a decoder asks of the kernel, which `bwrap`
 does not: namespace creation is refused (`unshare`, `setns`, `clone` with a

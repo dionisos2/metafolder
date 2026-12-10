@@ -1,0 +1,11 @@
+title: mf media reencode
+tags: [[CLI command]] [[Command line]]
+kind: reference
+summary: Re-encode a video by ffmpeg, confined like every decoder of your files: by the graphics card when it can, else by the processor. The sound and the subtitles are copied as they are
+
+Re-encodes a video by a confined `ffmpeg`, by the graphics card when it can
+([[Re-encoding a video]]):
+
+```
+mf media reencode film.webm --out /tmp/film.1080p.hevc.mkv --height 1080
+```

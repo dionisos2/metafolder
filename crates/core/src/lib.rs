@@ -24,6 +24,7 @@ pub mod os_bytes;
 pub mod proc;
 pub mod progress;
 pub mod query;
+pub mod reencode;
 #[cfg(feature = "git")]
 pub mod repo_config;
 #[cfg(feature = "git")]

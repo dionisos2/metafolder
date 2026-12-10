@@ -1,0 +1,38 @@
+title: $:/mf/gen/CLI command/mf media reencode
+catalog: CLI command
+target: mf media reencode
+summary: Re-encode a video by ffmpeg, confined like every decoder of your files: by the graphics card when it can, else by the processor. The sound and the subtitles are copied as they are
+
+!! Reference
+
+```
+Re-encode a video by ffmpeg, confined like every decoder of your files: by the graphics card when it can, else by the processor. The sound and the subtitles are copied as they are
+
+Usage: mf media reencode [OPTIONS] --out <FILE> <FILE>
+
+Arguments:
+  <FILE>
+          The video to re-encode; it is left as it is
+
+Options:
+      --out <FILE>
+          The file to make; it must not exist. Its extension names the container (.mkv takes any sound)
+
+      --codec <CODEC>
+          The codec of the new video
+          
+          [default: hevc]
+          [possible values: hevc, h264, vp9]
+
+      --height <HEIGHT>
+          The new height in pixels, the width following (default: kept)
+
+      --processor
+          Never try the graphics card
+
+      --progress
+          Print `progress <seconds done>/<seconds in all>` lines on stdout
+
+  -h, --help
+          Print help
+```
