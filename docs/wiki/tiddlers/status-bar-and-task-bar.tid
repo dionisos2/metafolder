@@ -62,10 +62,11 @@ what is in flight for the workspaces on screen: a daemon task shows for the
 repositories those workspaces have open, a script for the workspaces it owns.
 
 Each entry starts with an icon naming its kind, since the four look alike otherwise —
-a label, a spinner, maybe a progress bar — and do not mean the same: ''⚙'' a daemon
-task, ''📜'' a script, ''🖥'' a long command of the GUI's own, ''⇄'' a daemon call
+a label, a spinner, maybe a progress bar — and do not mean the same: ''⚙️'' a daemon
+task, ''📜'' a script, ''🖥️'' a long command of the GUI's own, ''⏳'' a daemon call
 you are waiting on. Hovering the icon names the kind (`TASK_ENTRY_KINDS` in
-`lib/working.ts`).
+`lib/working.ts`). Every icon is an emoji, so that they all show at one size: a
+text glyph such as ⇄ beside a colour emoji is drawn smaller.
 
 * ''Daemon tasks'' — every pending or running task of the repositories the visible workspaces have open, whoever started it, the command line included. A task of another repository is not shown: only where its repository is in use do actions wait behind it, and a workspace on another repository works normally (the [[repos panel]] and `mf task list --all` still list every one). Each is drawn as a bar when the task knows its amount of work, a spinner otherwise, labelled with its kind and phase ([[Following a task]]). The GUI asks the daemon every 300 ms, and shows a task only once it has run for a second: a watcher flush lasts milliseconds and fires whenever a watched file is touched, and showing it would flash a bar for work nobody asked to see — what a flush did goes to the message log instead ([[What a flush reports]]).
 * ''Scripts'' — a `!` command, a `script:run` script or a `file:open-with` program, for as long as it runs, labelled by its name. It spins while working, and gains a progress bar when the script reports its counts through [[mf gui progress]], with a phase naming the current step. While the script waits for an answer it stops spinning and says ''your answer'': working and waiting for you must never look alike. A script's entry belongs to the workspaces the script owns, and is hidden with them ([[Script sessions]]).

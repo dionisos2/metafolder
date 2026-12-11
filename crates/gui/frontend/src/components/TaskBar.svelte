@@ -265,11 +265,12 @@
     color: var(--mf-accent, #4c56c4);
     font-weight: 600;
   }
-  /* The entry's kind (lib/working TASK_ENTRY_KINDS): a fixed-width column so
-     the labels after it line up whatever the glyph. */
+  /* The entry's kind (lib/working TASK_ENTRY_KINDS), every icon an emoji so they
+     share a size: a fixed-width column so the labels after it line up. */
   .kind {
     display: inline-block;
     width: 1.3em;
+    line-height: 1;
     text-align: center;
     color: var(--mf-fg-dim, #8a8a96);
     cursor: default;

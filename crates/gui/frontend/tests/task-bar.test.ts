@@ -102,6 +102,14 @@ describe('TASK_ENTRY_KINDS', () => {
     }
   });
 
+  // A text glyph (⚙, ⇄) next to a colour emoji (📜) shows at another size: each
+  // icon is drawn as an emoji, so that they all take the emoji font's size.
+  test('every icon is drawn as an emoji', () => {
+    for (const kind of kinds) {
+      expect(TASK_ENTRY_KINDS[kind].icon).toMatch(/^(\p{Emoji_Presentation}|\p{Emoji}\uFE0F)$/u);
+    }
+  });
+
   test('no two kinds share an icon', () => {
     const icons = kinds.map((kind) => TASK_ENTRY_KINDS[kind].icon);
     expect(new Set(icons).size).toBe(kinds.length);
