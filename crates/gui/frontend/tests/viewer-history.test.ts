@@ -54,6 +54,19 @@ describe('createViewHistory', () => {
     expect(history.canForward()).toBe(false);
   });
 
+  test('last goes forward to the newest view in one step', () => {
+    const history = createViewHistory({ limit: 10 });
+    history.visit(file('/a'));
+    history.visit(file('/b'));
+    history.visit(file('/c'));
+    expect(history.last()).toBeNull();
+    history.back();
+    history.back();
+    expect(history.last()).toEqual(file('/c'));
+    expect(history.canForward()).toBe(false);
+    expect(history.back()).toEqual(file('/b'));
+  });
+
   test('showing the view shown already is not a step', () => {
     const history = createViewHistory({ limit: 10 });
     history.visit(file('/a'));

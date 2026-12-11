@@ -212,6 +212,7 @@ export const editingBuiltins: Builtins = {
   },
   "history:prev": historyCommand,
   "history:next": historyCommand,
+  "history:last": historyCommand,
   "history:search": historyCommand,
   "completion:cycle": async (args) => {
     // Walks the views of the prompt's completion (doc "Completion

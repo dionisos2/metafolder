@@ -4,7 +4,7 @@
 // `history_read`/`history_append` commands — the daemon plays no part);
 // without an active repo the history is session-only, in memory.
 // `history:prev`/`history:next` walk the entries readline-style (the
-// in-progress draft is kept at the newest position); `history:search` opens an
+// in-progress draft is kept at the newest position, `history:last` goes back to it); `history:search` opens an
 // fzf-style overlay filtered by client-side OSM matching. The commands reach a
 // zone through the handle it carries (`historyOf`): the shell and the panels each
 // load their own copy of this module, so only the element itself is shared.
@@ -102,7 +102,7 @@ function ensureStyle(container) {
 /** The history handle of `element`, null when it has none or its zone is off
  *  for now (a script's prompt in the shell command input).
  *  @param {Element|null} element
- *  @returns {{prev: () => Promise<void>, next: () => void, reset: () => void, search: () => Promise<void>, submit: () => void}|null} */
+ *  @returns {{prev: () => Promise<void>, next: () => void, last: () => void, reset: () => void, search: () => Promise<void>, submit: () => void}|null} */
 export function historyOf(element) {
   const handle = /** @type {any} */ (element)?.mfHistory;
   return handle?.available() ? handle : null;
@@ -110,7 +110,7 @@ export function historyOf(element) {
 
 /** The history of the panel under `root`, null when it has none.
  *  @param {ParentNode|null} root
- *  @returns {{prev: () => Promise<void>, next: () => Promise<void>}|null} */
+ *  @returns {{prev: () => Promise<void>, next: () => Promise<void>, last: () => Promise<void>}|null} */
 export function panelHistoryOf(root) {
   return /** @type {any} */ (root)?.mfPanelHistory ?? null;
 }
@@ -184,6 +184,16 @@ function ensurePanelHistory(root, { zone, read, append, getRepo }) {
           const field = handleOf(walk.list[walk.index]);
           walk.index += 1;
           if (field) return field.next();
+        }
+      }),
+    // Every step left forward, at once: each field the walk recalled in comes
+    // back to what it held.
+    last: () =>
+      enqueue(async () => {
+        while (walk && walk.index < walk.list.length) {
+          const field = handleOf(walk.list[walk.index]);
+          walk.index += 1;
+          field?.next();
         }
       }),
   };
@@ -302,6 +312,12 @@ export function attachSearchHistory(root, { zone, fields, read, append, getRepo 
         if (!walk || walk.index >= walk.list.length) return;
         walk.index += 1;
         fill(walk.index === walk.list.length ? walk.draft : walk.list[walk.index]);
+      }),
+    last: () =>
+      enqueue(async () => {
+        if (!walk || walk.index >= walk.list.length) return;
+        walk.index = walk.list.length;
+        fill(walk.draft);
       }),
   };
   /** @type {any} */ (root).mfPanelHistory = handle;
@@ -460,6 +476,13 @@ export function attachHistory(input, { zone, read, append, getRepo, container, f
     if (!nav || nav.index >= nav.list.length) return;
     nav.index += 1;
     setValue(currentOf(nav));
+  }
+
+  // Straight back to the newest end: what was being typed.
+  function stepLast() {
+    if (!nav || nav.index >= nav.list.length) return;
+    nav.index = nav.list.length;
+    setValue(nav.draft);
   }
 
   /** @param {string} zoneName */
@@ -626,6 +649,7 @@ export function attachHistory(input, { zone, read, append, getRepo, container, f
       if (zoneName) await stepBack(zoneName);
     },
     next: () => stepForward(),
+    last: () => stepLast(),
     reset: resetNav,
     submit: () => push(input.value),
     search: async () => {

@@ -66,6 +66,7 @@ async function mountHelp(request: unknown = null) {
     // What the shell's `history:prev self` / `history:next self` run.
     if (name === 'history:prev self') return panelHistoryOf(root)!.prev();
     if (name === 'history:next self') return panelHistoryOf(root)!.next();
+    if (name === 'history:last self') return panelHistoryOf(root)!.last();
     const handler = handlers.get(name);
     if (!handler) throw new Error(`${name} is not registered`);
     return handler(...args);
@@ -219,6 +220,19 @@ describe('history', () => {
     expect(content.textContent).toBe('page help-panel');
     await run('history:next self');
     expect(content.textContent).toBe('page help-panel');
+  });
+
+  test('last goes forward to the newest page in one step', async () => {
+    const { input, content, run, show } = await mountHelp();
+    await show('documentation');
+    await show('gui');
+    await show('help panel');
+    await run('history:prev self');
+    await run('history:prev self');
+    expect(content.textContent).toBe('page documentation');
+    await run('history:last self');
+    expect(content.textContent).toBe('page help-panel');
+    expect(input.value).toBe('help-panel');
   });
 
   test('opening a page after going back drops the pages ahead', async () => {

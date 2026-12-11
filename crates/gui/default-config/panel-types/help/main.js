@@ -142,6 +142,9 @@ export async function mount(root, metafolder) {
   function forward() {
     if (visitedAt < visited.length - 1) revisit(visitedAt + 1);
   }
+  function last() {
+    if (visitedAt < visited.length - 1) revisit(visited.length - 1);
+  }
 
   /** @param {string} id @param {boolean} [record] false when walking the history */
   function showPage(id, record = true) {
@@ -336,6 +339,7 @@ export async function mount(root, metafolder) {
   /** @type {any} */ (root).mfPanelHistory = {
     prev: async () => back(),
     next: async () => forward(),
+    last: async () => last(),
   };
 
   // The cursor (doc "help panel"): over a list of results, its rows are the

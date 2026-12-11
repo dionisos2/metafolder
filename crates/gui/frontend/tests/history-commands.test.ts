@@ -94,6 +94,21 @@ describe('runHistoryCommand', () => {
     expect(finder.value).toBe('draft');
   });
 
+  test('last goes back to what was being typed, from anywhere in the walk', async () => {
+    const { finder, root } = makeRoot();
+    finder.focus();
+    finder.value = 'draft';
+    await runHistoryCommand('history:prev', 'self-focus', finder, root);
+    await runHistoryCommand('history:prev', 'self-focus', finder, root);
+    expect(finder.value).toBe('one');
+    await runHistoryCommand('history:last', 'self-focus', finder, root);
+    expect(finder.value).toBe('draft');
+    await runHistoryCommand('history:last', 'self-focus', finder, root);
+    expect(finder.value).toBe('draft');
+    await runHistoryCommand('history:prev', 'self-focus', finder, root);
+    expect(finder.value).toBe('two');
+  });
+
   test('a name gives the field the focus, and its search opens', async () => {
     const { finder, filter, root } = makeRoot();
     filter.focus();
@@ -192,6 +207,16 @@ describe('self: the walk over the fields the panel last changed', () => {
     expect([finder.input.value, query.input.value]).toEqual(['typed', '']);
   });
 
+  test('last walks forward to the end in one step', async () => {
+    const { root, finder, query } = makePanel(['finder', 'query']);
+    finder.input.value = 'typed';
+    await runHistoryCommand('history:prev', 'self', document.body, root);
+    await runHistoryCommand('history:prev', 'self', document.body, root);
+    expect([finder.input.value, query.input.value]).toEqual(['f2', 'q2']);
+    await runHistoryCommand('history:last', 'self', document.body, root);
+    expect([finder.input.value, query.input.value]).toEqual(['typed', '']);
+  });
+
   test('gives no field the focus', async () => {
     const { root } = makePanel(['query']);
     await runHistoryCommand('history:prev', 'self', document.body, root);
@@ -262,6 +287,7 @@ describe('the shipped keys', () => {
     ['ctrl+p', 'history:prev self-focus'],
     ['ctrl+n', 'history:next self-focus'],
     ['ctrl+r', 'history:search self-focus'],
+    ['ctrl+alt+n', 'history:last self-focus'],
   ])('%s runs %s, also in a text field', (key, command) => {
     const start = toml.indexOf(`"${key}" = `);
     expect(start).toBeGreaterThanOrEqual(0);
@@ -272,6 +298,7 @@ describe('the shipped keys', () => {
   test.each([
     ['ctrl+p', 'history:prev self'],
     ['ctrl+n', 'history:next self'],
+    ['ctrl+alt+n', 'history:last self'],
   ])('%s outside a text field runs %s', (key, command) => {
     const start = toml.indexOf(`"${key}" = `);
     const block = toml.slice(start, toml.indexOf('\n"', start + 1));
@@ -390,6 +417,21 @@ describe('self: the walk over the searches a panel applied', () => {
     p.simplified.value = 's2';
     await prev(p.root);
     expect(p.values()).toEqual(['f1', '', '']);
+  });
+
+  test('last puts back what the zones held before the walk', async () => {
+    const p = makePanel([
+      { finder: 'f1', simplified: 's1', normal: 'n1' },
+      { finder: 'f2', simplified: '', normal: '' },
+    ]);
+    p.normal.value = 'typed';
+    await prev(p.root);
+    await prev(p.root);
+    expect(p.values()).toEqual(['f1', 's1', 'n1']);
+    await runHistoryCommand('history:last', 'self', document.body, p.root);
+    expect(p.values()).toEqual(['', '', 'typed']);
+    await runHistoryCommand('history:last', 'self', document.body, p.root);
+    expect(p.values()).toEqual(['', '', 'typed']);
   });
 
   test('next walks back to what the zones held', async () => {

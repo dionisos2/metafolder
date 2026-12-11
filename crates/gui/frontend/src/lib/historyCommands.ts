@@ -6,7 +6,7 @@ import { historyOf, panelHistoryOf } from '../../../panel-shim/history.js';
 
 export const SELF_FOCUS = 'self-focus';
 export const SELF_PANEL = 'self';
-export const HISTORY_COMMANDS = ['history:prev', 'history:next', 'history:search'];
+export const HISTORY_COMMANDS = ['history:prev', 'history:next', 'history:last', 'history:search'];
 
 type Root = ParentNode | null;
 
@@ -67,7 +67,9 @@ export async function runHistoryCommand(
     if (name === 'history:search') throw new Error('history:search needs a field');
     const panel = panelHistoryOf(root);
     if (!panel) throw new Error('the focused panel has no history');
-    await (name === 'history:prev' ? panel.prev() : panel.next());
+    if (name === 'history:prev') await panel.prev();
+    else if (name === 'history:next') await panel.next();
+    else await panel.last();
     return;
   }
   const field = resolveHistoryField(arg, active, root);
@@ -82,5 +84,6 @@ export async function runHistoryCommand(
   if (arg !== SELF_FOCUS) field.focus();
   if (name === 'history:prev') await history.prev();
   else if (name === 'history:next') history.next();
+  else if (name === 'history:last') history.last();
   else await history.search();
 }

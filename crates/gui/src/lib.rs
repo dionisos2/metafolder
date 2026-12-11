@@ -112,6 +112,7 @@ fn register_builtins(registry: &CommandRegistry) {
         ("completion:cycle", "Cycle the prompt's completion views (forward / back)", false),
         ("history:prev", "Recall the previous entry of a text field's input history", false),
         ("history:next", "Recall the next entry of a text field's input history", false),
+        ("history:last", "Go to the newest end of a text field's input history, or a panel's", false),
         ("history:search", "Search a text field's input history", false),
         ("workspace:new", "Create a workspace and show it in both slots", true),
         ("workspace:fork", "Open a copy of this workspace in a new tab", true),

@@ -1,0 +1,13 @@
+title: $:/mf/gen/GUI command/history:last
+catalog: GUI command
+target: history:last
+summary: Go to the newest end of a text field's input history, or a panel's
+
+!! Reference
+
+* Defined by the shell (a builtin)
+
+!! Default keys
+
+* ``ctrl+alt+n`` → ``history:last self``
+* ``ctrl+alt+n`` → ``history:last self-focus`` (also in a text input)

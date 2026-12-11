@@ -322,8 +322,8 @@ describe('viewer panel — path bar and history', () => {
       await s.handlers.get(name)!(s.api as never, ...args);
       await vi.advanceTimersByTimeAsync(0);
     };
-    // What the shell's `history:prev self` / `history:next self` run.
-    const step = async (way: 'prev' | 'next') => {
+    // What the shell's `history:prev self` / `next self` / `last self` run.
+    const step = async (way: 'prev' | 'next' | 'last') => {
       const history = panelHistoryOf(root);
       expect(history).not.toBeNull();
       await history![way]();
@@ -360,6 +360,17 @@ describe('viewer panel — path bar and history', () => {
     expect(button('forward').disabled).toBe(true);
     expect(button('selection').disabled).toBe(true);
     expect(button('up').disabled).toBe(false);
+  });
+
+  test('last comes back to the newest view, which is not the selection once walked', async () => {
+    const { pathBar, select, step } = await mounted(notes);
+    await select(['/repo/other.txt'], 'other');
+    await select(['/repo/third.txt'], 'third');
+    await step('prev');
+    await step('prev');
+    expect(pathBar.textContent).toContain('/repo/notes.txt');
+    await step('last');
+    expect(pathBar.textContent).toContain('/repo/third.txt');
   });
 
   test('back and forward walk the selections shown, without moving the selection', async () => {

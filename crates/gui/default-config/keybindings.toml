@@ -137,6 +137,12 @@ vars.index = "i"
   { command = "history:next self" },
   { command = "history:next self-focus", text-input = true },
 ]
+# Straight to the newest end (readline's M->): what was being typed, or what
+# the panel showed before going back.
+"ctrl+alt+n" = [
+  { command = "history:last self" },
+  { command = "history:last self-focus", text-input = true },
+]
 
 # The conventions of every program.
 "ctrl+q" = { command = "quit", text-input = true }

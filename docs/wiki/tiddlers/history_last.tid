@@ -1,0 +1,6 @@
+title: history:last
+tags: [[GUI command]] Commands
+kind: reference
+summary: Go to the newest end of a text field's input history, or of a panel's
+
+Goes straight to the newest end of the history walked back in, as readline's `M->`: in the field `self-focus` or a name designates, what was being typed; for `self`, what the panel held or showed before going back — the metarecord list's zones as they were, the viewer's newest view, the help panel's newest page, the metarecord-detail panel's newest record. Where no walk back has been taken it does nothing. It is not [[viewer:open]]: once a file or folder has been walked to, the newest view is that one, not the selection. See [[Input history]].

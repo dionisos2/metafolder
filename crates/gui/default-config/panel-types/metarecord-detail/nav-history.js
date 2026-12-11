@@ -83,6 +83,13 @@ export function createNavHistory({ limit = 50 } = {}) {
       return moveTo(index + 1);
     },
 
+    /** The newest record, once gone back, or null.
+     *  @returns {Selection} */
+    last() {
+      if (entries.length === 0 || (onEntry && index >= entries.length - 1)) return null;
+      return moveTo(entries.length - 1);
+    },
+
     /** Forget a `back()` / `forward()` whose move never happened (the panel
      *  refused the selection change), so the next real move is recorded. */
     cancel() {

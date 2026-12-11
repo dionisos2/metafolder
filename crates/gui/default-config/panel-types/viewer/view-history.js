@@ -61,6 +61,13 @@ export function createViewHistory({ limit }) {
       index += 1;
       return views[index] ?? null;
     },
+    /** The newest view, once gone back, or null: the caller shows it.
+     *  @returns {View|null} */
+    last() {
+      if (index >= views.length - 1) return null;
+      index = views.length - 1;
+      return views[index] ?? null;
+    },
     canBack: () => index > 0,
     canForward: () => index < views.length - 1,
   };

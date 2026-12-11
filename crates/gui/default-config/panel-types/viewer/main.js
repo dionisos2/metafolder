@@ -607,11 +607,12 @@ export async function mount(root, metafolder) {
     return { kind: 'node', node: { uuid: node.uuid, repo: node.repo }, trail: nodeTrail };
   }
 
-  /** Back or forward one view (doc "viewer panel").
-   *  @param {'back'|'forward'} direction */
+  /** Back or forward one view, or forward to the newest (doc "viewer panel").
+   *  @param {'back'|'forward'|'last'} direction */
   function walkHistory(direction) {
     if (holdingChanges()) return;
-    const view = direction === 'back' ? history.back() : history.forward();
+    const view =
+      direction === 'back' ? history.back() : direction === 'forward' ? history.forward() : history.last();
     if (view === null) return;
     ({ localPath, localNode, activeIndex, nodeTrail } = restoreView(view, { paths, selected }));
     rerender();
@@ -1743,6 +1744,7 @@ export async function mount(root, metafolder) {
   /** @type {any} */ (root).mfPanelHistory = {
     prev: async () => walkHistory('back'),
     next: async () => walkHistory('forward'),
+    last: async () => walkHistory('last'),
   };
 
   void commands.register('viewer:open', {

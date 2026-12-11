@@ -843,10 +843,12 @@ export async function mount(root, metafolder) {
   // panel"): the panel's history of the shell's `history:prev self` /
   // `history:next self` (doc "Input history"). The selection moves to the
   // record, and every panel following `selected_metarecord` picks it up.
-  /** @param {'back'|'forward'} way */
+  /** @param {'back'|'forward'|'last'} way */
   async function walkHistory(way) {
-    const target = way === 'back' ? navHistory.back() : navHistory.forward();
+    const target =
+      way === 'back' ? navHistory.back() : way === 'forward' ? navHistory.forward() : navHistory.last();
     if (target === null) {
+      if (way === 'last') return; // at the newest already
       void statusBar.message(
         way === 'back' ? 'No previous metarecord.' : 'No next metarecord.',
         statusMessageMs,
@@ -861,6 +863,7 @@ export async function mount(root, metafolder) {
   /** @type {any} */ (root).mfPanelHistory = {
     prev: () => walkHistory('back'),
     next: () => walkHistory('forward'),
+    last: () => walkHistory('last'),
   };
 
   void commands.register('metarecord:create', {

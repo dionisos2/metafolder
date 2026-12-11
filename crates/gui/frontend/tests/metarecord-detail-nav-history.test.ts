@@ -32,6 +32,22 @@ describe('createNavHistory', () => {
     expect(history.back()).toBeNull();
   });
 
+  test('last goes to the newest record in one step, once gone back', () => {
+    const history = createNavHistory();
+    history.record(null, a);
+    history.record(a, b);
+    history.record(b, c);
+    expect(history.last()).toBeNull();
+    expect(history.back()).toEqual(b);
+    history.record(c, b);
+    expect(history.back()).toEqual(a);
+    history.record(b, a);
+    expect(history.last()).toEqual(c);
+    history.record(a, c);
+    expect(history.canGoForward()).toBe(false);
+    expect(history.back()).toEqual(b);
+  });
+
   test('the first selection has nothing before it', () => {
     const history = createNavHistory();
     history.record(null, a);

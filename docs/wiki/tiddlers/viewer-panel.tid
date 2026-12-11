@@ -107,8 +107,9 @@ paths staying empty — only while it shows no file: a file shown is kept
 
 The panel keeps the files, folders and nodes it has shown, as a browser keeps its
 pages: <<key "history:prev self" Ctrl+P>> or ''←'' shows the one before,
-<<key "history:next self" Ctrl+N>> or ''→'' the one after, once gone back. It is the
-panel's history of [[history:prev]] and [[history:next]], as a list's searches are
+<<key "history:next self" Ctrl+N>> or ''→'' the one after, once gone back, and
+<<key "history:last self" "Ctrl+Alt+N">> the newest at once. It is the
+panel's history of [[history:prev]], [[history:next]] and [[history:last]], as a list's searches are
 its own ([[Input history]]). Each counts — a selection followed, a tile clicked, a step up,
 another of a metarecord's paths — but only once shown: a hidden viewer that the
 selection crosses keeps what it ends up showing. Showing something new after going
@@ -125,7 +126,8 @@ with the walk below it.
 <<key "viewer:open selection" Alt+Home>> or ''◎'' comes back to the selection from
 wherever the walk has gone — a file or a node gone back to, a tile clicked, a step up
 ([[viewer:open]]). Being back on the selection is a step of the history like any
-other.
+other. It is not [[history:last]]: once a file or a folder has been walked to, the
+newest view is that one, and the selection is behind it.
 
 !! Zoom
 

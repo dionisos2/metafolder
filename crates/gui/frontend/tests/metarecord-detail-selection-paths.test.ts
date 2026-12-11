@@ -201,4 +201,23 @@ describe('metarecord-detail history', () => {
     await history!.next();
     expect(store.get('selected_metarecord')).toEqual({ uuid: 'bbb', repo: REPO });
   });
+
+  test('last moves the selection to the newest record shown', async () => {
+    const { subscriptions, root, store } = await mountPanel('aaa');
+    const select = async (uuid: string) => {
+      store.set('selected_metarecord', { uuid, repo: REPO });
+      subscriptions.get('selected_metarecord')?.({ uuid, repo: REPO });
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    await select('aaa');
+    await select('bbb');
+    await select('ccc');
+    const history = panelHistoryOf(root)!;
+    await history.prev();
+    await select('bbb');
+    await history.prev();
+    await select('aaa');
+    await history.last();
+    expect(store.get('selected_metarecord')).toEqual({ uuid: 'ccc', repo: REPO });
+  });
 });

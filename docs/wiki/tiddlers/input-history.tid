@@ -1,8 +1,8 @@
 title: Input history
 tags: GUI
 kind: guide
-aliases: input-history recall ctrl-p ctrl-n ctrl-r history-commands
-summary: Each text zone remembers what was submitted in it, per repository: history:prev and history:next walk back and forth, history:search searches.
+aliases: input-history recall ctrl-p ctrl-n ctrl-r history-commands history-last
+summary: Each text zone remembers what was submitted in it, per repository: history:prev and history:next walk back and forth, history:last returns to the newest end, history:search searches.
 
 The text zones keep what was submitted in them, ''per repository and per zone''.
 Which zones have one, and when each records: [[Text fields and their history]].
@@ -11,6 +11,7 @@ Which zones have one, and when each records: [[Text fields and their history]].
 
 |!Command |!Does |
 |<<key "history:prev self-focus" "Ctrl+P">> <<cmd "history:prev">> / <<key "history:next self-focus" "Ctrl+N">> <<cmd "history:next">> |the previous / the next entry, as in a terminal. What was being typed is kept at the newest end and comes back when walking past it. |
+|<<key "history:last self-focus" "Ctrl+Alt+N">> <<cmd "history:last">> |straight back to the newest end, as readline's `M->`: what was being typed, whatever the number of steps taken back. |
 |<<key "history:search self-focus" "Ctrl+R">> <<cmd "history:search">> |a search box over the entries: newest first, each shown once, narrowed by the pieces typed, in order. `ctrl+p` / `ctrl+n` or the arrows choose, `Enter` puts the entry in the zone, `Escape` — or clicking elsewhere — gives up. These keys are the box's own. |
 
 Editing the recalled text ends the walk: the edited text is the new draft. Leaving
@@ -33,7 +34,8 @@ name the focused panel lacks, is an error.
 !! A panel's history
 
 Outside a text field <<key "history:prev self" "Ctrl+P">> and
-<<key "history:next self" "Ctrl+N">> walk the panel's own history, without going to
+<<key "history:next self" "Ctrl+N">> walk the panel's own history, and
+<<key "history:last self" "Ctrl+Alt+N">> returns to its newest end, without going to
 any field: ''no field takes the focus''. A panel without one lets the keys pass
 through.
 

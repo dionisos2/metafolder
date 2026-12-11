@@ -25,6 +25,7 @@
 "completion:cycle" = "C"
 "history:prev" = "B"
 "history:next" = "B"
+"history:last" = "B"
 "history:search" = "B"
 "status:clear" = "B"
 "find:open" = "B"
