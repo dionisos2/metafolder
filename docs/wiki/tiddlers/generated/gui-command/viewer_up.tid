@@ -1,6 +1,6 @@
-title: $:/mf/gen/GUI command/viewer:back
+title: $:/mf/gen/GUI command/viewer:up
 catalog: GUI command
-target: viewer:back
+target: viewer:up
 summary: File: go up one level (out of a listing, to the containing folder, or to the node gone into)
 
 !! Reference
@@ -9,4 +9,4 @@ summary: File: go up one level (out of a listing, to the containing folder, or t
 
 !! Default keys
 
-* ``backspace`` → ``viewer:back`` (in the ``viewer`` panel)
+* ``backspace`` → ``viewer:up`` (in the ``viewer`` panel)

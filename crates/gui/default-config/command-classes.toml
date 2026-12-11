@@ -195,7 +195,8 @@
 # ── The viewer ───────────────────────────────────────────────────────────────
 "viewer:play-pause" = "A"
 "viewer:toggle-gif-animation" = "C"
-"viewer:back" = "A"
+"viewer:up" = "A"
+"viewer:history" = "B"
 "viewer:seek" = "B"
 "viewer:page" = "B"
 "viewer:zoom" = "B"

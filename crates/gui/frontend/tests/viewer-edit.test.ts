@@ -356,7 +356,7 @@ describe('viewer panel — editing a text file', () => {
     const { run, type, area, root } = await mounted({ '/d/a.txt': 'one\n' }, '/d/a.txt');
     await run('viewer:toggle-edit');
     type('mine\n');
-    await run('viewer:back');
+    await run('viewer:up');
     expect(area()!.value).toBe('mine\n');
     expect(root.getElementById('path-bar')!.textContent).toContain('/d/a.txt');
   });

@@ -421,7 +421,7 @@ fn test_file_panel_back_keybinding() {
             .map(|b| b.invocation.clone())
     };
 
-    assert_eq!(in_file(&["backspace"]).as_deref(), Some("viewer:back"));
+    assert_eq!(in_file(&["backspace"]).as_deref(), Some("viewer:up"));
     assert_eq!(in_file(&["shift+backspace"]).as_deref(), Some("viewer:speed reset"));
 }
 

@@ -393,7 +393,7 @@ vars.index = "i"
   { command = "cursor:parent self" },
   { command = "metarecord:back", when = "metarecord-detail" },
   { command = "help:back", when = "help" },
-  { command = "viewer:back", when = "viewer" },
+  { command = "viewer:up", when = "viewer" },
 ]
 "shift+backspace" = [
   { command = "help:forward", when = "help" },
@@ -408,8 +408,12 @@ vars.index = "i"
 "alt+left" = [
   { command = "metarecord:back", when = "metarecord-detail" },
   { command = "help:back", when = "help" },
+  { command = "viewer:history back", when = "viewer" },
 ]
-"alt+right" = { command = "help:forward", when = "help" }
+"alt+right" = [
+  { command = "help:forward", when = "help" },
+  { command = "viewer:history forward", when = "viewer" },
+]
 
 # Find: `f` a row by its name, shift+f walking down into it; `/` as in most
 # programs. In the list, `f` is its finder field, and shift+f empties it. In a

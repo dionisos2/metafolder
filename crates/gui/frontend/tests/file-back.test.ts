@@ -103,7 +103,7 @@ function stub(selectedPaths: string[]) {
   };
 }
 
-describe('viewer panel — viewer:back', () => {
+describe('viewer panel — viewer:up', () => {
   beforeEach(() => {
     Element.prototype.scrollIntoView = () => {};
   });
@@ -119,7 +119,7 @@ describe('viewer panel — viewer:back', () => {
 
   test('steps up out of the previewed file, then out of its folder', async () => {
     const { handlers, root } = await mountPanel(['/music/album/song.mp3']);
-    const back = handlers.get('viewer:back');
+    const back = handlers.get('viewer:up');
     expect(back).toBeDefined();
 
     await back!();
@@ -130,7 +130,7 @@ describe('viewer panel — viewer:back', () => {
 
   test('with nothing selected it does nothing', async () => {
     const { handlers, root } = await mountPanel([]);
-    await handlers.get('viewer:back')!();
+    await handlers.get('viewer:up')!();
     expect(root.getElementById('path-bar')!.textContent).toBe('');
   });
 });

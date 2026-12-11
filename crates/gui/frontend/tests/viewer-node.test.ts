@@ -81,6 +81,7 @@ function stub(initial: Record<string, unknown>) {
     ...Object.entries(initial),
   ]);
   const queries: Query[] = [];
+  const handlers = new Map<string, (...args: string[]) => unknown>();
   const daemon = {
     call: async () => ({}),
     repoRoot: async () => '/repo',
@@ -131,7 +132,13 @@ function stub(initial: Record<string, unknown>) {
       set: vi.fn(async () => {}),
       onChange: (key: string, fn: (value: unknown) => void) => listeners.set(key, fn),
     },
-    commands: { register: () => Promise.resolve(null), invoke: () => null },
+    commands: {
+      register: (name: string, opts: { handler?: (...args: string[]) => unknown }) => {
+        if (opts.handler) handlers.set(name, opts.handler);
+        return Promise.resolve(null);
+      },
+      invoke: () => null,
+    },
     daemon,
     fs: {
       stat: async () => ({ is_dir: false, kind: null }),
@@ -149,7 +156,7 @@ function stub(initial: Record<string, unknown>) {
       listeners.get(key)?.(value);
     }
   };
-  return { api, write, queries, daemon };
+  return { api, write, queries, daemon, handlers };
 }
 
 describe('viewer panel — the children of a node', () => {
@@ -224,10 +231,10 @@ describe('viewer panel — the children of a node', () => {
     expect(pathBar.textContent).toContain('music/jazz');
     expect(api.workspace.set).not.toHaveBeenCalled();
 
-    pathBar.querySelector<HTMLButtonElement>('button.nav')!.click();
+    pathBar.querySelector<HTMLButtonElement>('button[data-nav="up"]')!.click();
     await vi.advanceTimersByTimeAsync(0);
     expect(names()).toEqual(['cover', 'jazz', 'rock']);
-    expect(pathBar.querySelector('button.nav')).toBeNull();
+    expect(pathBar.querySelector<HTMLButtonElement>('button[data-nav="up"]')!.disabled).toBe(true);
   });
 
   test('a selection moved alone to another node is followed while no file is shown', async () => {
@@ -273,6 +280,118 @@ describe('viewer panel — the children of a node', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(queries.at(-1)!.query.field).toBe('path');
     expect(names()).toEqual([]);
+  });
+});
+
+// The path bar names what is shown, with a browser's back and forward through
+// the views shown and a way up (doc "viewer panel").
+describe('viewer panel — path bar and history', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({}),
+        arrayBuffer: async () => new TextEncoder().encode('a text file\n').buffer,
+      })),
+    );
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function mounted(initial: Record<string, unknown>) {
+    const root = shadowRoot();
+    const s = stub(initial);
+    const mod = await import('../../default-config/panel-types/viewer/main.js');
+    await mod.mount(root, s.api as never);
+    await vi.advanceTimersByTimeAsync(0);
+    const viewer = root.getElementById('viewer')!;
+    const pathBar = root.getElementById('path-bar')!;
+    const names = () => [...viewer.querySelectorAll('.tile .name')].map((n) => n.textContent);
+    const button = (nav: string) => pathBar.querySelector<HTMLButtonElement>(`button[data-nav="${nav}"]`)!;
+    const run = async (name: string, ...args: string[]) => {
+      await s.handlers.get(name)!(s.api as never, ...args);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    const select = async (paths: string[], uuid: string) => {
+      s.write([
+        ['selected_metarecord', { uuid, repo: 'r' }],
+        ['selected_paths', paths],
+      ]);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    return { ...s, viewer, pathBar, names, button, run, select };
+  }
+
+  const notes = { selected_paths: ['/repo/notes.txt'], selected_metarecord: { uuid: 'file', repo: 'r' } };
+
+  test('a file shown has its path in a visible bar', async () => {
+    const { pathBar } = await mounted(notes);
+    expect(pathBar.hidden).toBe(false);
+    expect(pathBar.textContent).toContain('/repo/notes.txt');
+  });
+
+  test('the bar comes back for a file after a node was shown', async () => {
+    const { pathBar, select } = await mounted({ selected_metarecord: { uuid: 'sport', repo: 'r' } });
+    await select(['/repo/notes.txt'], 'file');
+    expect(pathBar.hidden).toBe(false);
+    expect(pathBar.textContent).toContain('/repo/notes.txt');
+  });
+
+  test('back and forward are greyed out until there is somewhere to go', async () => {
+    const { button } = await mounted(notes);
+    expect(button('back').disabled).toBe(true);
+    expect(button('forward').disabled).toBe(true);
+    expect(button('up').disabled).toBe(false);
+  });
+
+  test('back and forward walk the selections shown, without moving the selection', async () => {
+    const { pathBar, select, run, api, button } = await mounted(notes);
+    await select(['/repo/other.txt'], 'other');
+    api.workspace.set.mockClear();
+
+    await run('viewer:history', 'back');
+    expect(pathBar.textContent).toContain('/repo/notes.txt');
+    expect(button('forward').disabled).toBe(false);
+    expect(api.workspace.set).not.toHaveBeenCalled();
+
+    button('forward').click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pathBar.textContent).toContain('/repo/other.txt');
+  });
+
+  test('going up is a step back undoes', async () => {
+    const { pathBar, run, button } = await mounted(notes);
+    await run('viewer:up');
+    expect(pathBar.querySelector('span')?.textContent).toBe('/repo');
+    button('back').click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pathBar.querySelector('span')?.textContent).toBe('/repo/notes.txt');
+  });
+
+  test('a node the selection has left is shown again, the walk below it too', async () => {
+    const { viewer, names, select, run, pathBar } = await mounted({
+      selected_metarecord: { uuid: 'music', repo: 'r' },
+    });
+    [...viewer.querySelectorAll<HTMLElement>('.tile')]
+      .find((t) => t.querySelector('.name')?.textContent === 'jazz')!
+      .click();
+    await vi.advanceTimersByTimeAsync(0);
+    await select(['/repo/notes.txt'], 'file');
+
+    await run('viewer:history', 'back');
+    expect(names()).toEqual(['bebop']);
+    expect(pathBar.textContent).toContain('music/jazz');
+    await run('viewer:history', 'back');
+    expect(names()).toEqual(['cover', 'jazz', 'rock']);
+  });
+
+  test('an unknown direction is refused', async () => {
+    const { handlers, api } = await mounted(notes);
+    expect(() => handlers.get('viewer:history')!(api as never, 'sideways')).toThrow(/back.*forward/);
   });
 });
 

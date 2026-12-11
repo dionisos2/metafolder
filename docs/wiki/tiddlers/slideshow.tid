@@ -42,7 +42,7 @@ slideshow; the list's cursor moves onto the row when the list has it loaded.
 
 * Choosing another file by hand — the arrows, a click in the list — shows that file the slideshow's way, then goes on from ''it'' when it is in the list (the next one after it), from where it was otherwise. A file chosen so that the slideshow would pass over is shown, and the next one comes at once.
 * <<key "viewer:play-pause" Space>> pauses a video or an audio file as always, and the slideshow waits for it; in front of an image or in the pause after a video, it holds the slideshow, and pressing it again lets it go on.
-* Walking into a folder of the preview, or up out of the file (<<key "viewer:back" Backspace>>), holds it too, until the selection moves again.
+* Walking into a folder of the preview, up out of the file (<<key "viewer:up" Backspace>>), or back to a file shown before ([[viewer:history]]), holds it too, until the selection moves again.
 * It runs only while the panel is on screen: a hidden panel shows nothing, so the slideshow waits there.
 
 !! When a file cannot play

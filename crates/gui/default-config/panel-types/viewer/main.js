@@ -2,7 +2,8 @@
 // (doc "viewer panel"). Files are streamed by the GUI server's
 // /fsraw endpoint (HTTP Range supported, so audio/video can seek).
 // When the active path is a directory, its contents are shown as a
-// thumbnail grid the user can click into (drill-in, with a back button).
+// thumbnail grid the user can click into (drill-in, with a way up), and the
+// views shown are a browser's history, back and forward (view-history.js).
 
 import {
   byId,
@@ -51,6 +52,7 @@ import {
   stepFor,
 } from './slideshow.js';
 import { editableText, encodeEdited } from './textedit.js';
+import { createViewHistory, restoreView } from './view-history.js';
 
 // What a file is shown as comes from its content, not its name
 // (doc "GUI file endpoints"): the GUI reads the kind from the file's first
@@ -161,6 +163,10 @@ export async function mount(root, metafolder) {
     positiveNumber(defaults.slideshowGifSeconds, 'slideshow-gif-seconds') * 1000;
   const slideshowGapMs =
     nonNegativeNumber(defaults.slideshowGapSeconds, 'slideshow-gap-seconds') * 1000;
+  // Back and forward through the views shown (doc "viewer panel").
+  const history = createViewHistory({
+    limit: positiveNumber(defaults.historySize, 'history-size'),
+  });
 
   /** @type {Path[]} the selection followed, exact */
   let paths = [];
@@ -190,6 +196,10 @@ export async function mount(root, metafolder) {
   // step further; `shownNode` what the path bar names, once read.
   /** @type {{uuid: string, name: string}[]} */
   let nodeTrail = [];
+  /** @type {{uuid: string, repo: string}|null} A node the selection has left,
+   *  shown again by going back to it: shown in place of the selection, as
+   *  `localPath` is, until the selection changes. */
+  let localNode = null;
   /** @type {{field: string, path: string}|null} */
   let shownNode = null;
   // Bumped on every renderViewer() call so a previous render's pending async
@@ -577,13 +587,40 @@ export async function mount(root, metafolder) {
   // The path currently shown: the local drill-in target, or the selection.
   /** @returns {Path|undefined} */
   function viewedPath() {
+    if (localNode !== null) return undefined;
     return localPath ?? paths[activeIndex];
+  }
+
+  // A node is shown — its children as tiles — rather than a file.
+  function showingNode() {
+    return localPath === null && (localNode !== null || paths.length === 0);
+  }
+
+  /** What the panel shows, as the history records it, or null for nothing.
+   *  @returns {import('./view-history.js').View|null} */
+  function currentView() {
+    const path = viewedPath();
+    if (path !== undefined) return { kind: 'path', path };
+    const node = localNode ?? selected;
+    if (node === null || shownNode === null) return null;
+    return { kind: 'node', node: { uuid: node.uuid, repo: node.repo }, trail: nodeTrail };
+  }
+
+  /** Back or forward one view (doc "viewer:history").
+   *  @param {'back'|'forward'} direction */
+  function walkHistory(direction) {
+    if (holdingChanges()) return;
+    const view = direction === 'back' ? history.back() : history.forward();
+    if (view === null) return;
+    ({ localPath, localNode, activeIndex, nodeTrail } = restoreView(view, { paths, selected }));
+    rerender();
   }
 
   // Drill into a directory entry / preview a file from the listing.
   /** @param {Path} path */
   function navigateInto(path) {
     localPath = path;
+    localNode = null;
     rerender();
   }
 
@@ -592,7 +629,7 @@ export async function mount(root, metafolder) {
   // selected path.
   function navigateBack() {
     if (holdingChanges()) return;
-    if (localPath === null && paths.length === 0) {
+    if (showingNode()) {
       // Up the walk below the selected node; the node itself has no "up".
       if (nodeTrail.length === 0) return;
       nodeTrail = nodeTrail.slice(0, -1);
@@ -605,22 +642,47 @@ export async function mount(root, metafolder) {
     rerender();
   }
 
+  // Back, forward and up, greyed out when there is nowhere to go.
+  function navButtons() {
+    const canUp = showingNode()
+      ? nodeTrail.length > 0
+      : backTarget(localPath, paths[activeIndex]).move;
+    /** @param {string} nav @param {string} glyph @param {string} title
+     *  @param {boolean} enabled @param {() => void} onclick */
+    const button = (nav, glyph, title, enabled, onclick) =>
+      el('button', { class: 'nav', 'data-nav': nav, title, disabled: !enabled, onclick }, glyph);
+    return [
+      button('back', '←', 'Back (viewer:history back)', history.canBack(), () => walkHistory('back')),
+      button('forward', '→', 'Forward (viewer:history forward)', history.canForward(), () =>
+        walkHistory('forward'),
+      ),
+      button('up', '↑', 'Up one level (viewer:up)', canUp, navigateBack),
+    ];
+  }
+
+  // A view is a step of the history once it is shown: a file or a folder when
+  // its render starts, a node once it is read (a metarecord in no tree is
+  // none). Recorded on render, a hidden panel the selection crosses keeps only
+  // what it ends up showing.
+  function recordView() {
+    const view = currentView();
+    if (view !== null) history.visit(view);
+  }
+
   function renderPathBar() {
-    if (paths.length === 0 && localPath === null) {
+    if (showingNode()) {
       pathBar.hidden = shownNode === null;
       if (shownNode === null) return;
       pathBar.replaceChildren(
-        ...(nodeTrail.length > 0 ? [el('button', { class: 'nav', onclick: navigateBack }, '←')] : []),
+        ...navButtons(),
         el('span', { class: 'node-field' }, shownNode.field),
         el('span', {}, shownNode.path),
       );
       return;
     }
+    pathBar.hidden = false;
     /** @type {HTMLElement[]} */
-    const children = [];
-    if (localPath !== null) {
-      children.push(el('button', { class: 'nav', onclick: navigateBack }, '←'));
-    }
+    const children = navButtons();
     if (localPath === null && paths.length > 1) {
       // Metarecord reachable at several locations: pick which one to preview.
       const select = el(
@@ -632,7 +694,7 @@ export async function mount(root, metafolder) {
               return;
             }
             activeIndex = Number(select.value);
-            void renderViewer();
+            rerender();
           },
         },
         paths.map((path, index) =>
@@ -870,7 +932,7 @@ export async function mount(root, metafolder) {
    */
   async function renderNode(generation) {
     const current = () => generation === renderGeneration;
-    const sel = selected;
+    const sel = localNode ?? selected;
     if (sel === null) return false;
     const { repo } = sel;
     /** @type {string|null} */
@@ -891,6 +953,7 @@ export async function mount(root, metafolder) {
     if (!current()) return true;
     const tree = field;
     shownNode = { field: tree, path: [label, ...nodeTrail.map((n) => n.name)].join('/') };
+    recordView();
     renderPathBar();
     const parent = nodeTrail.at(-1)?.uuid ?? sel.uuid;
     /** @type {string|null} */
@@ -1325,6 +1388,8 @@ export async function mount(root, metafolder) {
       return;
     }
     shownNode = null;
+    recordView();
+    renderPathBar();
     // The file may be on a volume that is not plugged in. Saying "no preview
     // available" there would leave the user guessing why a file the database
     // knows about will not open (doc "Unmounted volumes in the GUI").
@@ -1439,6 +1504,7 @@ export async function mount(root, metafolder) {
       : [];
     activeIndex = 0;
     localPath = null;
+    localNode = null;
     nodeTrail = [];
     // Read the metarecord that goes with these paths: every panel that
     // publishes selected_paths sets selected_metarecord first (null when the
@@ -1489,7 +1555,7 @@ export async function mount(root, metafolder) {
       touchRecent();
       return;
     }
-    if (paths.length > 0 || localPath !== null || holdingChanges()) return;
+    if (paths.length > 0 || localPath !== null || localNode !== null || holdingChanges()) return;
     // A slideshow moves to a file, its paths written next: showing the
     // metarecord meanwhile would tell it to skip what has no file.
     if (show) return;
@@ -1651,9 +1717,26 @@ export async function mount(root, metafolder) {
     },
   });
 
-  void commands.register('viewer:back', {
+  void commands.register('viewer:up', {
     label: 'File: go up one level (out of a listing, to the containing folder, or to the node gone into)',
     handler: navigateBack,
+  });
+
+  void commands.register('viewer:history', {
+    label: 'File: back or forward through the files, folders and nodes shown',
+    args: [
+      {
+        name: 'direction',
+        prompt: () => 'Which way? (back / forward)',
+        complete: () => ['back', 'forward'],
+      },
+    ],
+    handler: (_mf, direction) => {
+      if (direction !== 'back' && direction !== 'forward') {
+        throw new Error(`viewer:history goes back or forward, not "${direction ?? ''}"`);
+      }
+      walkHistory(direction);
+    },
   });
 
   /** Push the panel's level onto whatever is showing: the mounted element, or
@@ -1773,7 +1856,7 @@ export async function mount(root, metafolder) {
 
   /** Whether the file shown is the slideshow's (not a drill-in of the user's). */
   function slideshowFollowed() {
-    return show !== null && localPath === null;
+    return show !== null && localPath === null && localNode === null;
   }
 
   function clearShowTimer() {
@@ -2104,7 +2187,7 @@ export async function mount(root, metafolder) {
   workspace.onChange('selected_metarecord', followNode);
   // The tree path-ref explores is the one a node is shown in, when it is there.
   workspace.onChange('path-ref:field', () => {
-    if (paths.length > 0 || localPath !== null) return;
+    if (paths.length > 0 || localPath !== null || localNode !== null) return;
     nodeTrail = [];
     metafolder.whenVisible(rerender);
   });

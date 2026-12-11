@@ -169,8 +169,10 @@ fn convert_file(
 
 /// Invocations renamed since 0.3, old and new (doc "Persisted format
 /// changes"): `log:revert label` became `log:revert log-context` with the
-/// log's labels (November 2026).
-const RENAMED_INVOCATIONS: &[(&str, &str)] = &[("log:revert label", "log:revert log-context")];
+/// log's labels (November 2026); `viewer:back`, which went up a level, became
+/// `viewer:up` when the viewer got a history (December 2026).
+const RENAMED_INVOCATIONS: &[(&str, &str)] =
+    &[("log:revert label", "log:revert log-context"), ("viewer:back", "viewer:up")];
 
 /// `command` with a renamed invocation it starts with — whole words — written
 /// under its new name; `None` when it has none.
@@ -943,6 +945,15 @@ vars.target-new = "n"
         );
         assert_eq!(table["r"]["command"].as_str(), Some("log:revert"));
         assert_eq!(convert_keybindings(&converted), None, "converted once");
+    }
+
+    #[test]
+    fn viewer_back_is_now_viewer_up() {
+        // `viewer:back` went up a level; back is now the history's (December 2026).
+        let source = "\"backspace\" = { command = \"viewer:back\", when = \"viewer\" }\n";
+        let converted = convert_keybindings(source).unwrap();
+        let table: toml::Table = toml::from_str(&converted).unwrap();
+        assert_eq!(table["backspace"]["command"].as_str(), Some("viewer:up"));
     }
 
     #[test]
