@@ -170,3 +170,16 @@ export function settledTasks<T extends { id: string }>(
     return now - first >= graceMs;
   });
 }
+
+/** The kinds of task-bar entry, each with the icon that tells it from the others
+ *  and the tooltip naming it. They share a label, a spinner and a progress bar,
+ *  yet differ in what they mean: a daemon call blocks every action behind it, a
+ *  daemon task not necessarily (doc "Status bar and task bar"). */
+export const TASK_ENTRY_KINDS = {
+  call: { icon: '⇄', title: 'A daemon call this GUI is waiting on' },
+  job: { icon: '🖥', title: 'A long command of the GUI' },
+  script: { icon: '📜', title: 'A script or program run from the GUI' },
+  task: { icon: '⚙', title: 'A daemon task' },
+} as const;
+
+export type TaskEntryKind = keyof typeof TASK_ENTRY_KINDS;

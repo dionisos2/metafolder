@@ -18,7 +18,13 @@
   import { jobs, shownJobs, type Job } from '../lib/jobs';
   import { bars } from '../lib/bars';
   import { dispatch } from '../lib/commands';
-  import { daemonWork, settledTasks, tasksOfRepos, type WorkingState } from '../lib/working';
+  import {
+    daemonWork,
+    settledTasks,
+    TASK_ENTRY_KINDS,
+    tasksOfRepos,
+    type WorkingState,
+  } from '../lib/working';
 
   interface Task {
     id: string;
@@ -134,6 +140,7 @@
     {/if}
     {#if working !== null}
       <div class="task">
+        <span class="kind" title={TASK_ENTRY_KINDS.call.title}>{TASK_ENTRY_KINDS.call.icon}</span>
         <span class="label">{working.label}</span>
         <span class="spinner"></span>
         {#if working.count > 1}
@@ -143,6 +150,7 @@
     {/if}
     {#each shown as j (j.id)}
       <div class="task">
+        <span class="kind" title={TASK_ENTRY_KINDS.job.title}>{TASK_ENTRY_KINDS.job.icon}</span>
         <span class="label">{j.label}{j.phase ? ` · ${j.phase}` : ''}</span>
         <span class="spinner"></span>
         {#if j.done != null && j.total != null}
@@ -164,6 +172,7 @@
     {#each scripts as s (s.task)}
       {@const ind = scriptIndicator(s)}
       <div class="task" class:waiting={s.waiting}>
+        <span class="kind" title={TASK_ENTRY_KINDS.script.title}>{TASK_ENTRY_KINDS.script.icon}</span>
         <span class="label">{s.label}{s.phase ? ` · ${s.phase}` : ''}</span>
         <!-- Blocked on an answer: the script is NOT working, and the difference
              is the whole point — the spinner is how one tells "the queries are
@@ -185,6 +194,7 @@
     {/each}
     {#each tasks as t (t.id)}
       <div class="task">
+        <span class="kind" title={TASK_ENTRY_KINDS.task.title}>{TASK_ENTRY_KINDS.task.icon}</span>
         <span class="label">{label(t)}</span>
         {#if t.done != null && t.total != null}
           <progress class="bar" value={t.done} max={t.total}></progress>
@@ -254,6 +264,15 @@
   .awaiting {
     color: var(--mf-accent, #4c56c4);
     font-weight: 600;
+  }
+  /* The entry's kind (lib/working TASK_ENTRY_KINDS): a fixed-width column so
+     the labels after it line up whatever the glyph. */
+  .kind {
+    display: inline-block;
+    width: 1.3em;
+    text-align: center;
+    color: var(--mf-fg-dim, #8a8a96);
+    cursor: default;
   }
   .label {
     color: var(--mf-fg-dim, #8a8a96);

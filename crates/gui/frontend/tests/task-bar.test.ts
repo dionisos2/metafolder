@@ -5,7 +5,7 @@
 // for work nobody asked to see (doc "Following a task").
 
 import { describe, expect, test } from 'vitest';
-import { settledTasks, TASK_GRACE_MS, tasksOfRepos } from '../src/lib/working';
+import { settledTasks, TASK_ENTRY_KINDS, TASK_GRACE_MS, tasksOfRepos } from '../src/lib/working';
 
 function task(id: string) {
   return { id, kind: 'flush' };
@@ -85,5 +85,25 @@ describe('tasksOfRepos', () => {
 
   test('uuids compare regardless of case', () => {
     expect(tasksOfRepos([t('a', 'ABCD')], ['abcd']).map((x) => x.id)).toEqual(['a']);
+  });
+});
+
+// The bar mixes four kinds of entry that look alike — a label, a spinner, maybe a
+// progress bar — yet mean different things: a daemon task may block nobody, a
+// daemon call blocks everything behind it. An icon per kind tells them apart at a
+// glance (doc "Status bar and task bar").
+describe('TASK_ENTRY_KINDS', () => {
+  const kinds = ['call', 'job', 'script', 'task'] as const;
+
+  test('every kind has an icon and a title saying what it is', () => {
+    for (const kind of kinds) {
+      expect(TASK_ENTRY_KINDS[kind].icon).not.toBe('');
+      expect(TASK_ENTRY_KINDS[kind].title).not.toBe('');
+    }
+  });
+
+  test('no two kinds share an icon', () => {
+    const icons = kinds.map((kind) => TASK_ENTRY_KINDS[kind].icon);
+    expect(new Set(icons).size).toBe(kinds.length);
   });
 });
