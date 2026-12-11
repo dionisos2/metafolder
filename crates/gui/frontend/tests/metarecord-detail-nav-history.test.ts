@@ -38,6 +38,18 @@ describe('createNavHistory', () => {
     expect(history.canGoBack()).toBe(false);
   });
 
+  test('the record shown when the panel opened, never recorded, is one to come back to', () => {
+    const history = createNavHistory();
+    history.record(a, b);
+    expect(history.back()).toEqual(a);
+  });
+
+  test('...even when the first move clears the selection', () => {
+    const history = createNavHistory();
+    history.record(a, null);
+    expect(history.back()).toEqual(a);
+  });
+
   test('a repeated selection of the same record is not a move', () => {
     const history = createNavHistory();
     history.record(null, a);
@@ -74,7 +86,7 @@ describe('createNavHistory', () => {
   });
 
   test('the trail is bounded: the oldest entries fall off', () => {
-    const history = createNavHistory({ limit: 2 });
+    const history = createNavHistory({ limit: 3 });
     history.record(null, a);
     history.record(a, b);
     history.record(b, c);
@@ -82,6 +94,59 @@ describe('createNavHistory', () => {
     expect(history.back()).toEqual(c);
     history.record({ uuid: 'd', repo: 'r' }, c);
     expect(history.back()).toEqual(b);
+    history.record(c, b);
     expect(history.canGoBack()).toBe(false);
+  });
+});
+
+// Forward, once gone back, as a browser does: the panel's history of
+// `history:next self` (doc "metarecord-detail panel").
+describe('createNavHistory — forward', () => {
+  test('nothing ahead before going back', () => {
+    const history = createNavHistory();
+    history.record(null, a);
+    history.record(a, b);
+    expect(history.canGoForward()).toBe(false);
+    expect(history.forward()).toBeNull();
+  });
+
+  test('forward undoes back', () => {
+    const history = createNavHistory();
+    history.record(null, a);
+    history.record(a, b);
+    history.record(b, c);
+    expect(history.back()).toEqual(b);
+    history.record(c, b);
+    expect(history.back()).toEqual(a);
+    history.record(b, a);
+    expect(history.canGoForward()).toBe(true);
+    expect(history.forward()).toEqual(b);
+    history.record(a, b);
+    expect(history.forward()).toEqual(c);
+    history.record(b, c);
+    expect(history.canGoForward()).toBe(false);
+  });
+
+  test('another record after going back drops the records ahead', () => {
+    const history = createNavHistory();
+    history.record(null, a);
+    history.record(a, b);
+    expect(history.back()).toEqual(a);
+    history.record(b, a);
+    history.record(a, c);
+    expect(history.canGoForward()).toBe(false);
+    expect(history.back()).toEqual(a);
+  });
+
+  test('a forward move the panel refuses does not swallow the next real move', () => {
+    const history = createNavHistory();
+    history.record(null, a);
+    history.record(a, b);
+    history.back();
+    history.record(b, a);
+    expect(history.forward()).toEqual(b);
+    history.cancel();
+    history.record(a, c);
+    expect(history.back()).toEqual(a);
   });
 });

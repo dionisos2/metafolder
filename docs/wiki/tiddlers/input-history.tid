@@ -59,13 +59,21 @@ Recalling one zone at a time — the panel's history used to be the list of the 
 submitted, each step recalling in one of them — left the others at their current
 value: a step back showed a search that had never run.
 
-!!! The viewer: what it showed
+!!! Panels that browse: what they showed
 
-In the [[viewer panel]] the panel's history is not of text: it is the files, folders
-and nodes the panel has shown, as a browser's pages. <<cmd "history:prev">> shows the
-one before, <<cmd "history:next">> the one after once gone back, without moving the
-selection; the ''←'' and ''→'' of its path bar do the same. Not saved: it starts
-empty with the panel ([[viewer panel]]).
+In three panels the panel's history is not of text but of what the panel has shown,
+as a browser's pages: <<cmd "history:prev">> shows the one before,
+<<cmd "history:next">> the one after once gone back. None of them is saved: each
+starts empty with the panel.
+
+|!Panel |!Its history |
+|[[viewer panel]] |the files, folders and nodes shown, without moving the selection; the ''←'' and ''→'' of its path bar do the same |
+|[[help panel]] |the pages shown, each scrolled where it was left; a search is not a step. The search box keeps its own history, for <<cmd "history:prev">> in it |
+|[[metarecord-detail panel]] |the metarecords shown, however each was reached; a step moves the workspace's selection |
+
+Each had commands of its own until December 2026 — `viewer:history`, `help:back` and
+`help:forward`, `metarecord:back`; the user's keybindings are converted
+([[Persisted format changes]]).
 
 !!! The other panels: their fields
 
@@ -100,7 +108,7 @@ In the repository: one plain-text file per zone,
 `.metafolder/gui/history/<zone>` — the zone's `:` written `.` in the name, which
 Windows allows (`shell:command` is `shell.command`) —, one entry per line, the newest
 last. A file of the former name, with the `:` (before December 2026), is renamed the
-first time its zone is read; where both exist, the new one is the zone's. A panel's list of fields is a file of the same kind, `<panel>:fields` (`help:fields`), with one field's name per line, a name repeated when the field was
+first time its zone is read; where both exist, the new one is the zone's. A panel's list of fields is a file of the same kind, `<panel>:fields` (`sync:fields`), with one field's name per line, a name repeated when the field was
 submitted twice in a row. The metarecord list's searches are `metarecord-list:searches`, one
 search per line as a JSON object (`{"finder": …, "simplified": …, "normal": …}`); a
 line that is not one is passed over. The list's former `metarecord-list:fields` is no

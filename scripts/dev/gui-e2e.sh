@@ -2494,13 +2494,14 @@ scenario_help_keys() {
     keys Left
     assert "help-keys: Left, out of the box, goes up to the topic" \
         until_ok 10 reads "panel" "#help-search"
-    # The pages shown are a history, as in a browser (doc "help panel"). A page
-    # revisited is named in the box by its id, as a page opened by a link is.
-    keys BackSpace
-    assert "help-keys: Backspace goes back to the page shown before" \
+    # The pages shown are the panel's history, as in a browser (doc "help
+    # panel"): Ctrl+P / Ctrl+N out of the box. A page revisited is named in the
+    # box by its id, as a page opened by a link is.
+    keys ctrl+p
+    assert "help-keys: Ctrl+P goes back to the page shown before" \
         until_ok 10 reads "help-panel" "#help-search"
-    keys shift+BackSpace
-    assert "help-keys: Shift+Backspace goes forward again" \
+    keys ctrl+n
+    assert "help-keys: Ctrl+N goes forward again" \
         until_ok 10 reads "panel" "#help-search"
     # `p E`: the panel's field, edited from empty (doc "Choosing keybindings").
     keys p shift+e

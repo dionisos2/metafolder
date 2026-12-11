@@ -5,7 +5,6 @@ summary: The metarecord-detail panel type
 
 !! Commands
 
-* ``metarecord:back`` — Metarecord: back to the previously shown metarecord
 * ``metarecord:bulk`` — Bulk operation on the selection or the current query
 * ``metarecord:cancel`` — Cancel the current field edit or add form
 * ``metarecord:create`` — Create a new metarecord

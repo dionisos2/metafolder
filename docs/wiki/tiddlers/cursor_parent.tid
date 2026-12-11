@@ -11,4 +11,4 @@ Takes a panel up one level: the focused panel with `self`, the panel type named 
 |[[log panel]] |the level above the log context it is in, the cursor on the row it came out of; at the units of work, nothing |
 |[[viewer panel]] |the folder holding the file shown, or out of a folder or a node gone into; as far as the selected node in a tree. Before December 2026 it was `viewer:back` |
 
-In the [[metarecord-detail panel]] the same keys go ''back'' instead — to the metarecord shown before —, which is not a parent: it keeps a command of its own.
+Going ''back'' — to the page, the metarecord or the file shown before — is not a parent: it is the panel's history, [[history:prev]] ([[Input history]]).

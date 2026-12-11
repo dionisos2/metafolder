@@ -172,13 +172,17 @@ fn convert_file(
 /// log's labels (November 2026); the viewer's own ways up, back and forward
 /// became the shell's generic commands when it got a history (December 2026):
 /// `viewer:back` — which went up — and `viewer:up` are `cursor:parent viewer`,
-/// `viewer:history back|forward` the panel's `history:prev|next self`.
+/// `viewer:history back|forward` the panel's `history:prev|next self`, and so,
+/// the same month, `help:back`, `help:forward` and `metarecord:back`.
 const RENAMED_INVOCATIONS: &[(&str, &str)] = &[
     ("log:revert label", "log:revert log-context"),
     ("viewer:back", "cursor:parent viewer"),
     ("viewer:up", "cursor:parent viewer"),
     ("viewer:history back", "history:prev self"),
     ("viewer:history forward", "history:next self"),
+    ("help:back", "history:prev self"),
+    ("help:forward", "history:next self"),
+    ("metarecord:back", "history:prev self"),
 ];
 
 /// `command` with a renamed invocation it starts with — whole words — written
@@ -968,6 +972,18 @@ vars.target-new = "n"
         assert_eq!(table["b"]["command"].as_str(), Some("cursor:parent viewer"));
         assert_eq!(table["c"]["command"].as_str(), Some("history:prev self"));
         assert_eq!(table["d"]["command"].as_str(), Some("history:next self"));
+    }
+
+    #[test]
+    fn the_help_and_detail_ways_back_are_the_panels_history() {
+        let source = "\"a\" = { command = \"help:back\", when = \"help\" }\n\
+                      \"b\" = { command = \"help:forward\", when = \"help\" }\n\
+                      \"c\" = { command = \"metarecord:back\", when = \"metarecord-detail\" }\n";
+        let converted = convert_keybindings(source).unwrap();
+        let table: toml::Table = toml::from_str(&converted).unwrap();
+        assert_eq!(table["a"]["command"].as_str(), Some("history:prev self"));
+        assert_eq!(table["b"]["command"].as_str(), Some("history:next self"));
+        assert_eq!(table["c"]["command"].as_str(), Some("history:prev self"));
     }
 
     #[test]

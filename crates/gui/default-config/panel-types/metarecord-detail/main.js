@@ -65,8 +65,8 @@ export async function mount(root, metafolder) {
    *  @param {Metafolder.Field} field */
   const rowKey = (field) => JSON.stringify([field.name, field.value]);
   let cursorIndex = -1; // keyboard cursor over the field rows (-1 = none)
-  // The records shown before this one, so `metarecord:back` can walk back out
-  // of a chain of followed references.
+  // The records shown, so back and forward (`history:prev self`, `history:next
+  // self`) walk a chain of followed references.
   const navHistory = createNavHistory();
 
   const placeholder = byId(root, 'placeholder');
@@ -839,23 +839,29 @@ export async function mount(root, metafolder) {
   byId(root, 'add-cancel').addEventListener('click', () => addForm.classList.remove('open'));
   forceBox.addEventListener('change', render);
 
-  // Back out of a chain of followed references (doc "metarecord-detail panel"):
-  // the selection returns to the previously shown record, which
-  // every panel following `selected_metarecord` picks up.
-  void commands.register('metarecord:back', {
-    label: 'Metarecord: back to the previously shown metarecord',
-    handler: async (mf) => {
-      const target = navHistory.back();
-      if (target === null) {
-        void statusBar.message('No previous metarecord.', statusMessageMs);
-        return;
-      }
-      await mf.workspace.set('selected_metarecord', target);
-      // The move refused, to keep an edit: not one a later `back()` should see.
-      const now = /** @type {Selection|null} */ (await mf.workspace.get('selected_metarecord'));
-      if (now?.uuid !== target.uuid) navHistory.cancel();
-    },
-  });
+  // Back and forward through the records shown (doc "metarecord-detail
+  // panel"): the panel's history of the shell's `history:prev self` /
+  // `history:next self` (doc "Input history"). The selection moves to the
+  // record, and every panel following `selected_metarecord` picks it up.
+  /** @param {'back'|'forward'} way */
+  async function walkHistory(way) {
+    const target = way === 'back' ? navHistory.back() : navHistory.forward();
+    if (target === null) {
+      void statusBar.message(
+        way === 'back' ? 'No previous metarecord.' : 'No next metarecord.',
+        statusMessageMs,
+      );
+      return;
+    }
+    await workspace.set('selected_metarecord', target);
+    // The move refused, to keep an edit: not one a later step should see.
+    const now = /** @type {Selection|null} */ (await workspace.get('selected_metarecord'));
+    if (now?.uuid !== target.uuid) navHistory.cancel();
+  }
+  /** @type {any} */ (root).mfPanelHistory = {
+    prev: () => walkHistory('back'),
+    next: () => walkHistory('forward'),
+  };
 
   void commands.register('metarecord:create', {
     label: 'Create a new metarecord',

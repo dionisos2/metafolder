@@ -1,12 +1,14 @@
 // The help panel's keys (doc "help panel"): its search box is a text zone
 // driven like the list's — `help:apply search [stay]`,
-// `help:focus search [clear]` — and `cursor:parent` goes up to the page's topic.
+// `help:focus search [clear]` —, `cursor:parent` goes up to the page's topic,
+// and the panel's history (`history:prev self`, `history:next self`) is the
+// pages shown.
 
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { withRuns } from './support/runs';
-import { historyOf } from '/__history.js';
+import { historyOf, panelHistoryOf } from '/__history.js';
 
 const PANEL_DIR = resolve(process.cwd(), '../default-config/panel-types/help');
 
@@ -61,6 +63,9 @@ async function mountHelp(request: unknown = null) {
   const input = root.getElementById('help-search') as HTMLInputElement;
   const content = root.getElementById('help-content') as HTMLElement;
   const run = (name: string, ...args: string[]) => {
+    // What the shell's `history:prev self` / `history:next self` run.
+    if (name === 'history:prev self') return panelHistoryOf(root)!.prev();
+    if (name === 'history:next self') return panelHistoryOf(root)!.next();
     const handler = handlers.get(name);
     if (!handler) throw new Error(`${name} is not registered`);
     return handler(...args);
@@ -201,18 +206,18 @@ describe('history', () => {
     await show('documentation');
     await show('gui');
     await show('help panel');
-    await run('help:back');
+    await run('history:prev self');
     expect(content.textContent).toBe('page gui');
     expect(input.value).toBe('gui');
-    await run('help:back');
+    await run('history:prev self');
     expect(content.textContent).toBe('page documentation');
-    await run('help:back');
+    await run('history:prev self');
     expect(content.textContent).toBe('page documentation');
-    await run('help:forward');
+    await run('history:next self');
     expect(content.textContent).toBe('page gui');
-    await run('help:forward');
+    await run('history:next self');
     expect(content.textContent).toBe('page help-panel');
-    await run('help:forward');
+    await run('history:next self');
     expect(content.textContent).toBe('page help-panel');
   });
 
@@ -220,11 +225,11 @@ describe('history', () => {
     const { content, run, show } = await mountHelp();
     await show('documentation');
     await show('gui');
-    await run('help:back');
+    await run('history:prev self');
     await show('help panel');
-    await run('help:forward');
+    await run('history:next self');
     expect(content.textContent).toBe('page help-panel');
-    await run('help:back');
+    await run('history:prev self');
     expect(content.textContent).toBe('page documentation');
   });
 
@@ -233,7 +238,7 @@ describe('history', () => {
     await show('gui');
     await show('#page');
     expect(content.hidden).toBe(true);
-    await run('help:back');
+    await run('history:prev self');
     expect(content.hidden).toBe(false);
     expect(content.textContent).toBe('page gui');
     expect(input.value).toBe('gui');
@@ -244,7 +249,7 @@ describe('history', () => {
     await show('documentation');
     await show('gui');
     await show('gui');
-    await run('help:back');
+    await run('history:prev self');
     expect(content.textContent).toBe('page documentation');
   });
 });
@@ -264,9 +269,9 @@ describe('scroll position', () => {
     scroll.scrollTop = 300;
     await show('gui');
     scroll.scrollTop = 700;
-    await run('help:back');
+    await run('history:prev self');
     expect(scroll.scrollTop).toBe(300);
-    await run('help:forward');
+    await run('history:next self');
     expect(scroll.scrollTop).toBe(700);
   });
 

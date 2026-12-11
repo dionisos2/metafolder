@@ -42,10 +42,7 @@ export async function mount(root, metafolder) {
       return typeof repo === 'string' ? repo : null;
     },
     container: /** @type {HTMLElement} */ (searchInput.parentElement),
-    fields: {
-      zone: 'help:fields',
-      append: (repo, zone, field) => metafolder.history.appendField(repo, zone, field),
-    },
+    // No `fields`: the panel's history is the pages shown (below), not its box.
   });
   /** The page shown, for `cursor:parent`; null while a search lists results.
    *  @type {string|null} */
@@ -334,14 +331,12 @@ export async function mount(root, metafolder) {
     },
   });
 
-  void metafolder.commands.register('help:back', {
-    label: 'Help: back to the page shown before',
-    handler: back,
-  });
-  void metafolder.commands.register('help:forward', {
-    label: 'Help: forward again, after going back',
-    handler: forward,
-  });
+  // Back and forward are the shell's `history:prev self` / `history:next self`
+  // (doc "Input history"): the panel's history, on its root, is the pages.
+  /** @type {any} */ (root).mfPanelHistory = {
+    prev: async () => back(),
+    next: async () => forward(),
+  };
 
   // The cursor (doc "help panel"): over a list of results, its rows are the
   // results, and Enter (`cursor:descend self`) opens the one under it; over a

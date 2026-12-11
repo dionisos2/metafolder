@@ -6,9 +6,7 @@ summary: The help panel type
 !! Commands
 
 * ``help:apply`` — Help: search for the box text, leaving the box (stay: keep the focus)
-* ``help:back`` — Help: back to the page shown before
 * ``help:focus`` — Help: focus the search box (clear: empty it first)
-* ``help:forward`` — Help: forward again, after going back
 
 !! Generic commands
 

@@ -11,6 +11,7 @@
 
 import { describe, expect, test, vi, beforeEach } from 'vitest';
 import { globalStub } from './support/global';
+import { panelHistoryOf } from '/__history.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { shippedDefaults, shippedSettings } from './support/shipped-defaults';
@@ -175,5 +176,29 @@ describe('metarecord-detail ↗ button', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(store.get('selected_paths')).toEqual([pathOf('bbb')]);
     expect(invoke).toHaveBeenCalledWith(['panel:open', 'other', 'viewer']);
+  });
+});
+
+// Back and forward through the records shown are the panel's history, for the
+// shell's `history:prev self` / `history:next self` (doc "metarecord-detail
+// panel"): each moves the workspace's selection.
+describe('metarecord-detail history', () => {
+  test('back and forward move the selection through the records shown', async () => {
+    const { subscriptions, root, store } = await mountPanel('aaa');
+    const select = async (uuid: string) => {
+      store.set('selected_metarecord', { uuid, repo: REPO });
+      subscriptions.get('selected_metarecord')?.({ uuid, repo: REPO });
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    await select('aaa');
+    await select('bbb');
+    const history = panelHistoryOf(root);
+    expect(history).not.toBeNull();
+
+    await history!.prev();
+    expect(store.get('selected_metarecord')).toEqual({ uuid: 'aaa', repo: REPO });
+    await select('aaa'); // the move comes back through the listener
+    await history!.next();
+    expect(store.get('selected_metarecord')).toEqual({ uuid: 'bbb', repo: REPO });
   });
 });

@@ -58,8 +58,6 @@
 "help:key" = "B"
 "help:command" = "B"
 "help:apply" = "B"
-"help:back" = "B"
-"help:forward" = "B"
 "help:focus" = "A"
 "help:focus search clear" = "B"
 
@@ -155,7 +153,6 @@
 "metarecord:row-add" = "B"
 "metarecord:open-add-field" = "B"
 "metarecord:create" = "C"
-"metarecord:back" = "A"
 "metarecord:cancel" = "B"
 "metarecord:toggle-force" = "C"
 "metarecord:reconcile" = "D"

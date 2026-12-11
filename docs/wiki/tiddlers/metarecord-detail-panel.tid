@@ -28,9 +28,12 @@ A metarecord without a file has none of them.
 
 A reference is a link: clicking the uuid of a `ref`, the parent of a `tree_ref` or
 the metarecord of an `externalref` selects the metarecord it points to, and the panel
-shows it. <<key "metarecord:back" "Backspace or ←">> (`metarecord:back`) returns to
-the one shown before, and again through the whole trail — the last fifty, however
-each was reached: a link here, a row of the list, a script.
+shows it. <<key "history:prev self" Ctrl+P>> returns to the one shown before, and
+again through the whole trail — the last fifty, however each was reached: a link
+here, a row of the list, a script —, and <<key "history:next self" Ctrl+N>> walks
+forward again after going back. It is the panel's history ([[Input history]]); each
+step moves the workspace's selection. It was `metarecord:back`, on Backspace and ←,
+until December 2026.
 
 Under a reference, a dim line names its target, since a uuid does not: the path of a
 `tree_ref`; for a `ref`, the target's label under the field's seed rule — its path for

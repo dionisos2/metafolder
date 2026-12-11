@@ -379,7 +379,6 @@ vars.index = "i"
 ]
 "left" = [
   { command = "cursor:parent self" },
-  { command = "metarecord:back", when = "metarecord-detail" },
   { command = "viewer:seek -10", when = "viewer" },
 ]
 "right" = [
@@ -389,15 +388,8 @@ vars.index = "i"
   { command = "duplicates:toggle-group", when = "duplicates" },
   { command = "viewer:seek +10", when = "viewer" },
 ]
-"backspace" = [
-  { command = "cursor:parent self" },
-  { command = "metarecord:back", when = "metarecord-detail" },
-  { command = "help:back", when = "help" },
-]
-"shift+backspace" = [
-  { command = "help:forward", when = "help" },
-  { command = "viewer:speed reset", when = "viewer" },
-]
+"backspace" = { command = "cursor:parent self" }
+"shift+backspace" = { command = "viewer:speed reset", when = "viewer" }
 "alt+up" = [
   { command = "cursor:parent self" },
   { command = "metarecord-list:order-move up", when = "metarecord-list" },
@@ -407,11 +399,6 @@ vars.index = "i"
   { command = "cursor:root self" },
   { command = "viewer:open selection", when = "viewer" },
 ]
-"alt+left" = [
-  { command = "metarecord:back", when = "metarecord-detail" },
-  { command = "help:back", when = "help" },
-]
-"alt+right" = { command = "help:forward", when = "help" }
 
 # Find: `f` a row by its name, shift+f walking down into it; `/` as in most
 # programs. In the list, `f` is its finder field, and shift+f empties it. In a
