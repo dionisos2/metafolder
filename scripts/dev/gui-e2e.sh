@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR
+# The predicates handed to until_ok and assert are only ever called through them.
+# shellcheck disable=SC2329
 # End-to-end tests of the GUI's commands (doc "Testing the GUI end to end").
 #
 # Boots an isolated daemon (scripts/dev/lib/daemon-fixture.sh: private auth-token
@@ -155,7 +157,7 @@ CONFIG_SRC=$(driver_config_root)
 CONFIG_HOME="$WORK/config"
 mkdir -p "$CONFIG_HOME/metafolder"
 for part in cli core daemon gui scripts; do
-    [ -d "$CONFIG_SRC/$part" ] && cp -r "$CONFIG_SRC/$part" "$CONFIG_HOME/metafolder/"
+    [ -d "$CONFIG_SRC/$part" ] && cp -R "$CONFIG_SRC/$part" "$CONFIG_HOME/metafolder/"
 done
 [ -d "$CONFIG_SRC/docs" ] && ln -s "$CONFIG_SRC/docs" "$CONFIG_HOME/metafolder/docs"
 [ -d "$CONFIG_HOME/metafolder/gui" ] || die "no installed configuration in $CONFIG_SRC (metafolder-sync-config)"
@@ -479,7 +481,7 @@ scenario_log_panel() {
     assert "log panel: HEAD moved to the revert" until_ok 5 webview text '#rows tr' '#8 log:revert log-context' '.head-marker' HEAD
 
     # Past the first hundred units the older ones are fetched on demand.
-    for i in $(seq 1 105); do df_mf metarecord add note:string=bulk$i >/dev/null; done
+    for i in $(seq 1 105); do df_mf metarecord add "note:string=bulk$i" >/dev/null; done
     run view:refresh log
     assert "log panel: only the newest hundred are listed" until_ok 10 \
         webview text '#status-line' '100 units'
@@ -531,7 +533,7 @@ fold_now() {
 scenario_mass_delete() {
     new_repo mass-delete
     local i keep
-    for i in $(seq 1 30); do df_mf metarecord add note:string=m n:string=v$i >/dev/null; done
+    for i in $(seq 1 30); do df_mf metarecord add note:string=m "n:string=v$i" >/dev/null; done
     keep=$(df_mf metarecord -q 'n = "v7"' get)
     assert_eq "mass delete: the records exist" 30 "$(live_count)"
 
@@ -1896,8 +1898,8 @@ scenario_context_menu() {
     # Selected by a real drag: a script cannot select inside a shadow root
     # (Selection.addRange ignores such a range). The name's element is wider than
     # its text, so the drag and the click stay at its left end.
-    local left top right bottom
-    read -r left top right bottom < <(webview bounds span.name alpha.txt)
+    local left top bottom
+    read -r left top _ bottom < <(webview bounds span.name alpha.txt)
     local y=$(((top + bottom) / 2))
     drag "$left" "$y" "$((left + 200))" "$y"
 
@@ -2320,7 +2322,9 @@ scenario_reencode() {
     select_path "$film"
 
     local made="$REPO_DIR/films/film.240p.h264.mkv"
-    if mfg media-probe "$film" | grep -q '^slow'; then
+    # Not piped into grep -q: under pipefail, grep leaving at the first match can
+    # kill mfg with SIGPIPE and fail the test it passed.
+    if grep -q '^slow' <<<"$(mfg media-probe "$film")"; then
         run viewer:play-pause
         assert "reencode: the warning offers it" until_ok 60 \
             shows '#media-warning button' 'Re-encode'
@@ -2362,7 +2366,8 @@ scenario_reencode() {
     wait "$runner"
     assert "reencode: stopped, it says so" until_ok 10 shows '.status-bar' 'stopped'
     assert_eq "reencode: nothing of the stopped run is left" "" \
-        "$(cd "$REPO_DIR/films" && ls -A | grep -v -x -e film.webm -e film.240p.h264.mkv)"
+        "$(find "$REPO_DIR/films" -mindepth 1 -maxdepth 1 ! -name film.webm \
+            ! -name film.240p.h264.mkv -printf '%f\n')"
     assert_eq "reencode: the original still names one re-encoding" "$new" \
         "$(df_mf metarecord -i "$uuid" field get reencoded_as)"
 }
@@ -2598,11 +2603,15 @@ scenario_help_cursor() {
     run help:open the-metafolder-api
     run help:apply search
     assert "help-cursor: a long page is shown" until_ok 10 shows "#help-title" "The metafolder API"
-    scrolled() { [ "$(webview scroll "#help-scroll" 2>/dev/null)" "$1" 0 ]; }
+    # How far the page is scrolled; spelled out per test, as shellcheck cannot
+    # parse an operator given as an argument to [ ].
+    scroll_top() { webview scroll "#help-scroll" 2>/dev/null; }
+    scrolled_down() { local y; y=$(scroll_top) && [ "$y" -gt 0 ]; }
+    at_top() { local y; y=$(scroll_top) && [ "$y" -eq 0 ]; }
     keys Down Down
-    assert "help-cursor: on a page, Down scrolls it" until_ok 10 scrolled -gt
+    assert "help-cursor: on a page, Down scrolls it" until_ok 10 scrolled_down
     keys Home
-    assert "help-cursor: Home goes back to its top" until_ok 10 scrolled -eq
+    assert "help-cursor: Home goes back to its top" until_ok 10 at_top
 }
 
 # + - 0 zoom the focused panel as a whole (doc "view:zoom"), and the zoom is
@@ -2813,8 +2822,8 @@ scenario_walk() {
 
     # The tree explorer walks the same way, over the mfr_path forest: a node
     # with children is gone into, a leaf is selected.
-    record "$REPO_DIR/a" >/dev/null && record "$REPO_DIR/a/b" >/dev/null &&
-        record "$REPO_DIR/a/b/c.txt" >/dev/null || die "record a/b/c.txt"
+    { record "$REPO_DIR/a" >/dev/null && record "$REPO_DIR/a/b" >/dev/null &&
+        record "$REPO_DIR/a/b/c.txt" >/dev/null; } || die "record a/b/c.txt"
     show_panel left path-ref view:refresh path-ref
     run path-ref:set field mfr_path
     run cursor:find path-ref walk /
@@ -2930,7 +2939,7 @@ scenario_order() {
 # The two command modules (doc "User commands"): `tag:add`, of the shipped
 # commands.js, answers through `mf.tag.answer`; `user:rate`, of
 # user-commands.js, is a command of the running GUI too.
-has_tag() { df_mf metarecord -i "$1" field get tag 2>/dev/null | grep -q .; }
+has_tag() { [ -n "$(df_mf metarecord -i "$1" field get tag 2>/dev/null)" ]; }
 scenario_user_commands() {
     new_repo usercmds
     printf 'x\n' >"$REPO_DIR/f.txt"
