@@ -81,7 +81,10 @@ function stub(selectedPaths: string[]) {
       // The panel is never displayed: renderViewer is deferred, so a `back`
       // only moves the state and repaints the path bar.
       whenVisible: noop,
-      provide: () => {},
+      provide: (fns: { parent?: Handler }) => {
+        // The shell's `cursor:parent` runs the `parent` the panel provides.
+        if (fns.parent) handlers.set('cursor:parent', fns.parent);
+      },
       workspace: {
         get: async (key: string) => vars.get(key) ?? null,
         set: vi.fn(async () => {}),
@@ -103,7 +106,7 @@ function stub(selectedPaths: string[]) {
   };
 }
 
-describe('viewer panel — viewer:up', () => {
+describe('viewer panel — cursor:parent', () => {
   beforeEach(() => {
     Element.prototype.scrollIntoView = () => {};
   });
@@ -119,7 +122,7 @@ describe('viewer panel — viewer:up', () => {
 
   test('steps up out of the previewed file, then out of its folder', async () => {
     const { handlers, root } = await mountPanel(['/music/album/song.mp3']);
-    const back = handlers.get('viewer:up');
+    const back = handlers.get('cursor:parent');
     expect(back).toBeDefined();
 
     await back!();
@@ -130,7 +133,7 @@ describe('viewer panel — viewer:up', () => {
 
   test('with nothing selected it does nothing', async () => {
     const { handlers, root } = await mountPanel([]);
-    await handlers.get('viewer:up')!();
+    await handlers.get('cursor:parent')!();
     expect(root.getElementById('path-bar')!.textContent).toBe('');
   });
 });

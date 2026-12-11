@@ -56,7 +56,7 @@
 #   field-keys reconcile ignore sync repos list tag-query folder-list panel-txn reveal layout script
 #   script-escape script-sizes script-workspaces errors picker refs hierarchy hierarchy-form prompt history
 #   keybindings keybindings-pick validate-keys open-with tab-close close-layout pick-button suggested-key config-files walk open-viewers
-#   edit-text slideshow context-menu open-tree-node shell-line shell-cwd repos-memory help-keys help-cursor hints zoom order user-commands
+#   edit-text viewer-nav slideshow context-menu open-tree-node shell-line shell-cwd repos-memory help-keys help-cursor hints zoom order user-commands
 #   settle macro clipboard saved-workspaces posters pdf-pages reencode, and
 #   devtools last (it takes the inspector the clicking scenarios drive).
 #   --unsandboxed  pass --allow-unsandboxed-webview to the GUI (a container
@@ -93,7 +93,7 @@ done
 [ ${#SCENARIOS[@]} -gt 0 ] \
     || SCENARIOS=(undo-redo log-panel activity mass-delete duplicates duplicate-keep duplicate-walk orphans trash remove field-keys reconcile ignore sync repos list folder-list panel-txn reveal layout script script-escape script-sizes script-workspaces
         errors picker refs hierarchy hierarchy-form prompt history keybindings keybindings-pick validate-keys open-with tab-close close-layout
-        pick-button suggested-key walk open-viewers edit-text slideshow context-menu open-tree-node shell-line shell-cwd repos-memory
+        pick-button suggested-key walk open-viewers edit-text viewer-nav slideshow context-menu open-tree-node shell-line shell-cwd repos-memory
         help-keys help-cursor zoom refresh order user-commands settle macro paste clipboard saved-workspaces posters pdf-pages reencode devtools)
 
 # shellcheck source=lib/daemon-fixture.sh
@@ -743,6 +743,40 @@ scenario_edit_text() {
     run viewer:reload
     run workspace:close
     command_ok "edit-text: with nothing to lose, closing asks nothing"
+}
+
+# The viewer's path bar (doc "viewer panel"): the path shown, back and forward
+# through what the panel showed — its history, for Ctrl+P / Ctrl+N —, up a level
+# with the generic cursor:parent, and back to the selection.
+scenario_viewer_nav() {
+    new_repo viewer-nav
+    printf 'a\n' >"$REPO_DIR/a.txt"
+    printf 'b\n' >"$REPO_DIR/b.txt"
+    show_panel left viewer viewer:save
+    select_path "$REPO_DIR/a.txt"
+    select_path "$REPO_DIR/b.txt"
+
+    needs_clicks viewer-nav || return 0
+    local bar='#path-bar > span'
+    assert "viewer-nav: the path bar shows the file" until_ok 10 reads "$REPO_DIR/b.txt" "$bar"
+    assert "viewer-nav: ← goes back to the file before" \
+        until_ok 10 click '#path-bar button[data-nav="back"]'
+    assert "viewer-nav: ...which is shown" until_ok 10 reads "$REPO_DIR/a.txt" "$bar"
+    run viewer:open selection
+    command_ok "viewer-nav: viewer:open selection runs"
+    assert "viewer-nav: back on the selection" until_ok 10 reads "$REPO_DIR/b.txt" "$bar"
+    run cursor:parent viewer
+    command_ok "viewer-nav: cursor:parent viewer runs"
+    assert "viewer-nav: up to the folder" until_ok 10 reads "$REPO_DIR" "$bar"
+
+    needs_keyboard viewer-nav || return 0
+    run panel:focus left
+    leave_fields
+    keys ctrl+p
+    assert "viewer-nav: Ctrl+P walks the panel's history back" \
+        until_ok 10 reads "$REPO_DIR/b.txt" "$bar"
+    keys ctrl+n
+    assert "viewer-nav: Ctrl+N walks it forward" until_ok 10 reads "$REPO_DIR" "$bar"
 }
 
 scenario_trash() {

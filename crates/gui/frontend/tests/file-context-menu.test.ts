@@ -1,6 +1,6 @@
 // The `viewer` panel's right-click menu acts on the file the panel is *showing*
 // (doc "viewer panel"). After drilling into a folder's listing — or stepping up
-// with `viewer:up` — that is no longer the selected path, and a menu still
+// with `cursor:parent` — that is no longer the selected path, and a menu still
 // aimed at the selection would rename or trash something that is not on screen.
 
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -55,7 +55,10 @@ function stub(path: string, tracked = true) {
       settings: shippedSettings(),
       defaults: shippedDefaults(),
       whenVisible: (fn: () => void) => fn(),
-      provide: () => {},
+      provide: (fns: { parent?: Handler }) => {
+        // The shell's `cursor:parent` runs the `parent` the panel provides.
+        if (fns.parent) handlers.set('cursor:parent', fns.parent);
+      },
       workspace: {
         get: async (key: string) => vars.get(key) ?? null,
         set: vi.fn(async () => {}),
@@ -136,9 +139,9 @@ describe('viewer panel — context menu target', () => {
     expect(copiedBy(providers[0], global)).toEqual(['/repo/album/notes.txt']);
   });
 
-  test('after viewer:up, the menu acts on the folder shown', async () => {
+  test('after cursor:parent, the menu acts on the folder shown', async () => {
     const { providers, global, handlers } = await mountPanel('/repo/album/notes.txt');
-    await handlers.get('viewer:up')!();
+    await handlers.get('cursor:parent')!();
     await flush();
     expect(copiedBy(providers[0], global)).toEqual(['/repo/album']);
   });

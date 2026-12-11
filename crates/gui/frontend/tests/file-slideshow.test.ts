@@ -90,7 +90,10 @@ function stub(vars: Record<string, unknown>) {
       settings: shippedSettings(),
       defaults: DEFAULTS,
       whenVisible: (fn: () => void) => fn(),
-      provide: () => {},
+      provide: (fns: { parent?: Handler }) => {
+        // The shell's `cursor:parent` runs the `parent` the panel provides.
+        if (fns.parent) handlers.set('cursor:parent', fns.parent);
+      },
       workspace: {
         get: async (key: string) => state.get(key) ?? null,
         set,
@@ -285,7 +288,7 @@ describe('viewer panel — the slideshow', () => {
   test('walking up out of the file holds the slideshow until the selection moves', async () => {
     const p = await mountPanel({ selected_metarecords: ['u_img', 'u_doc', 'u_vid'] });
     await p.run('viewer:play', 'selection');
-    await p.run('viewer:up'); // the folder holding the image
+    await p.run('cursor:parent'); // the folder holding the image
     await sleep(80);
     expect(p.shown).toEqual(['u_img']);
     await p.select('u_doc'); // moving the selection takes it up again

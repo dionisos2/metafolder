@@ -1,0 +1,6 @@
+title: viewer:open
+tags: [[GUI command]] [[viewer panel]]
+kind: reference
+summary: File: back to the selection, from a file, folder or node walked to
+
+`viewer:open selection` — <<key "viewer:open selection" Alt+Home>>, or ''◎'' in the path bar — shows the selection again in the [[viewer panel]], from wherever the walk has gone: a tile clicked, a step up ([[cursor:parent]]), a file or a node gone back to through the panel's history ([[history:prev]]). It does not move the selection, it shows it. Already on the selection it does nothing, and its button is greyed out. Refused while a text file has unsaved changes ([[Editing a text file]]). `selection` is its only argument: anything else is an error.

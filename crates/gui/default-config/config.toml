@@ -194,6 +194,6 @@ zoom-max = 40
 slideshow-image-seconds = 3
 slideshow-gif-seconds = 5
 slideshow-gap-seconds = 0.5
-# Back and forward (`viewer:history`): how many of the files, folders and nodes
-# shown are remembered, the oldest forgotten first.
+# Back and forward (`history:prev self`, `history:next self`): how many of the
+# files, folders and nodes shown are remembered, the oldest forgotten first.
 history-size = 100

@@ -3,7 +3,8 @@
 // /fsraw endpoint (HTTP Range supported, so audio/video can seek).
 // When the active path is a directory, its contents are shown as a
 // thumbnail grid the user can click into (drill-in, with a way up), and the
-// views shown are a browser's history, back and forward (view-history.js).
+// views shown are a browser's history, back and forward (view-history.js) —
+// the panel's history of `history:prev self`.
 
 import {
   byId,
@@ -606,13 +607,30 @@ export async function mount(root, metafolder) {
     return { kind: 'node', node: { uuid: node.uuid, repo: node.repo }, trail: nodeTrail };
   }
 
-  /** Back or forward one view (doc "viewer:history").
+  /** Back or forward one view (doc "viewer panel").
    *  @param {'back'|'forward'} direction */
   function walkHistory(direction) {
     if (holdingChanges()) return;
     const view = direction === 'back' ? history.back() : history.forward();
     if (view === null) return;
     ({ localPath, localNode, activeIndex, nodeTrail } = restoreView(view, { paths, selected }));
+    rerender();
+  }
+
+  // Whether the panel shows the selection itself: not a file or a node walked
+  // to, nor a node below the selected one.
+  function onSelection() {
+    return localPath === null && localNode === null && nodeTrail.length === 0;
+  }
+
+  // Back to the selection (doc "viewer:open"): what the panel shows when it
+  // follows it, from wherever the walk has gone. A view like another for the
+  // history.
+  function openSelection() {
+    if (holdingChanges() || onSelection()) return;
+    localPath = null;
+    localNode = null;
+    nodeTrail = [];
     rerender();
   }
 
@@ -652,11 +670,12 @@ export async function mount(root, metafolder) {
     const button = (nav, glyph, title, enabled, onclick) =>
       el('button', { class: 'nav', 'data-nav': nav, title, disabled: !enabled, onclick }, glyph);
     return [
-      button('back', '←', 'Back (viewer:history back)', history.canBack(), () => walkHistory('back')),
-      button('forward', '→', 'Forward (viewer:history forward)', history.canForward(), () =>
+      button('back', '←', 'Back (history:prev self)', history.canBack(), () => walkHistory('back')),
+      button('forward', '→', 'Forward (history:next self)', history.canForward(), () =>
         walkHistory('forward'),
       ),
-      button('up', '↑', 'Up one level (viewer:up)', canUp, navigateBack),
+      button('up', '↑', 'Up one level (cursor:parent self)', canUp, navigateBack),
+      button('selection', '◎', 'Back to the selection (viewer:open selection)', !onSelection(), openSelection),
     ];
   }
 
@@ -1717,25 +1736,21 @@ export async function mount(root, metafolder) {
     },
   });
 
-  void commands.register('viewer:up', {
-    label: 'File: go up one level (out of a listing, to the containing folder, or to the node gone into)',
-    handler: navigateBack,
-  });
+  // Up one level is the shell's `cursor:parent` (doc "Generic panel commands"),
+  // back and forward its `history:prev self` / `history:next self` (doc "Input
+  // history"): the panel's history, on its root as a search history is.
+  metafolder.provide({ parent: navigateBack });
+  /** @type {any} */ (root).mfPanelHistory = {
+    prev: async () => walkHistory('back'),
+    next: async () => walkHistory('forward'),
+  };
 
-  void commands.register('viewer:history', {
-    label: 'File: back or forward through the files, folders and nodes shown',
-    args: [
-      {
-        name: 'direction',
-        prompt: () => 'Which way? (back / forward)',
-        complete: () => ['back', 'forward'],
-      },
-    ],
-    handler: (_mf, direction) => {
-      if (direction !== 'back' && direction !== 'forward') {
-        throw new Error(`viewer:history goes back or forward, not "${direction ?? ''}"`);
-      }
-      walkHistory(direction);
+  void commands.register('viewer:open', {
+    label: 'File: back to the selection, from a file, folder or node walked to',
+    args: [{ name: 'what', prompt: () => 'Open what? (selection)', complete: () => ['selection'] }],
+    handler: (_mf, what) => {
+      if (what !== 'selection') throw new Error(`viewer:open opens the selection, not "${what ?? ''}"`);
+      openSelection();
     },
   });
 
@@ -2197,6 +2212,7 @@ export async function mount(root, metafolder) {
   // Release the media pipeline if the panel is unmounted (workspace closed or
   // panel type switched) so it cannot keep decoding in the background.
   return () => {
+    delete (/** @type {any} */ (root).mfPanelHistory);
     stopShow(null);
     teardownMedia();
     revokeStaticGif();

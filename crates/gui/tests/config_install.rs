@@ -403,8 +403,10 @@ fn test_help_keys_work_while_typing_under_ctrl_h() {
     }
 }
 
-// The `viewer` panel's Backspace: it steps up a level (like the file manager's),
-// and mpv's "back to normal speed" keeps the same key with shift.
+// The `viewer` panel's Backspace steps up a level with the generic
+// `cursor:parent self`, as the file manager's does — no binding of its own —,
+// and mpv's "back to normal speed" keeps the same key with shift. Alt+Home goes
+// back to the selection, where other panels go to their root.
 #[test]
 fn test_file_panel_back_keybinding() {
     let (_guard, config) = temp_config();
@@ -421,7 +423,8 @@ fn test_file_panel_back_keybinding() {
             .map(|b| b.invocation.clone())
     };
 
-    assert_eq!(in_file(&["backspace"]).as_deref(), Some("viewer:up"));
+    assert_eq!(in_file(&["backspace"]), None);
+    assert_eq!(in_file(&["alt+home"]).as_deref(), Some("viewer:open selection"));
     assert_eq!(in_file(&["shift+backspace"]).as_deref(), Some("viewer:speed reset"));
 }
 

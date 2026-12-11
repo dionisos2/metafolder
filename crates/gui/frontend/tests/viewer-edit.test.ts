@@ -70,7 +70,11 @@ async function mounted(files: Record<string, string | Uint8Array>, selected: str
     settings: shippedSettings(),
     defaults: { ...shippedDefaults(), ...defaults },
     whenVisible: (fn: () => void) => fn(),
-    provide: (fns: object) => Object.assign(provided, fns),
+    provide: (fns: { parent?: Handler }) => {
+      Object.assign(provided, fns);
+      // The shell's `cursor:parent` runs the `parent` the panel provides.
+      if (fns.parent) handlers.set('cursor:parent', fns.parent);
+    },
     workspace: {
       get: async (key: string) => vars.get(key) ?? null,
       set: vi.fn(async () => {}),
@@ -356,7 +360,7 @@ describe('viewer panel — editing a text file', () => {
     const { run, type, area, root } = await mounted({ '/d/a.txt': 'one\n' }, '/d/a.txt');
     await run('viewer:toggle-edit');
     type('mine\n');
-    await run('viewer:up');
+    await run('cursor:parent');
     expect(area()!.value).toBe('mine\n');
     expect(root.getElementById('path-bar')!.textContent).toContain('/d/a.txt');
   });

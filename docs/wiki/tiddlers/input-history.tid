@@ -59,6 +59,14 @@ Recalling one zone at a time — the panel's history used to be the list of the 
 submitted, each step recalling in one of them — left the others at their current
 value: a step back showed a search that had never run.
 
+!!! The viewer: what it showed
+
+In the [[viewer panel]] the panel's history is not of text: it is the files, folders
+and nodes the panel has shown, as a browser's pages. <<cmd "history:prev">> shows the
+one before, <<cmd "history:next">> the one after once gone back, without moving the
+selection; the ''←'' and ''→'' of its path bar do the same. Not saved: it starts
+empty with the panel ([[viewer panel]]).
+
 !!! The other panels: their fields
 
 Elsewhere the panel's history is the list of its fields, in the order they were

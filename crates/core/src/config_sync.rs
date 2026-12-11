@@ -169,10 +169,17 @@ fn convert_file(
 
 /// Invocations renamed since 0.3, old and new (doc "Persisted format
 /// changes"): `log:revert label` became `log:revert log-context` with the
-/// log's labels (November 2026); `viewer:back`, which went up a level, became
-/// `viewer:up` when the viewer got a history (December 2026).
-const RENAMED_INVOCATIONS: &[(&str, &str)] =
-    &[("log:revert label", "log:revert log-context"), ("viewer:back", "viewer:up")];
+/// log's labels (November 2026); the viewer's own ways up, back and forward
+/// became the shell's generic commands when it got a history (December 2026):
+/// `viewer:back` — which went up — and `viewer:up` are `cursor:parent viewer`,
+/// `viewer:history back|forward` the panel's `history:prev|next self`.
+const RENAMED_INVOCATIONS: &[(&str, &str)] = &[
+    ("log:revert label", "log:revert log-context"),
+    ("viewer:back", "cursor:parent viewer"),
+    ("viewer:up", "cursor:parent viewer"),
+    ("viewer:history back", "history:prev self"),
+    ("viewer:history forward", "history:next self"),
+];
 
 /// `command` with a renamed invocation it starts with — whole words — written
 /// under its new name; `None` when it has none.
@@ -948,12 +955,19 @@ vars.target-new = "n"
     }
 
     #[test]
-    fn viewer_back_is_now_viewer_up() {
-        // `viewer:back` went up a level; back is now the history's (December 2026).
-        let source = "\"backspace\" = { command = \"viewer:back\", when = \"viewer\" }\n";
+    fn the_viewers_ways_up_and_back_are_the_generic_commands() {
+        // December 2026: `viewer:back` went up a level; up is `cursor:parent`,
+        // back and forward the panel's history.
+        let source = "\"a\" = { command = \"viewer:back\", when = \"viewer\" }\n\
+                      \"b\" = { command = \"viewer:up\" }\n\
+                      \"c\" = { command = \"viewer:history back\", when = \"viewer\" }\n\
+                      \"d\" = { command = \"viewer:history forward\", when = \"viewer\" }\n";
         let converted = convert_keybindings(source).unwrap();
         let table: toml::Table = toml::from_str(&converted).unwrap();
-        assert_eq!(table["backspace"]["command"].as_str(), Some("viewer:up"));
+        assert_eq!(table["a"]["command"].as_str(), Some("cursor:parent viewer"));
+        assert_eq!(table["b"]["command"].as_str(), Some("cursor:parent viewer"));
+        assert_eq!(table["c"]["command"].as_str(), Some("history:prev self"));
+        assert_eq!(table["d"]["command"].as_str(), Some("history:next self"));
     }
 
     #[test]
