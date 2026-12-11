@@ -212,7 +212,10 @@ function ensurePanelHistory(root, { zone, read, append, getRepo }) {
  *
  * `fields` maps each zone's name in the entry to its input. Installed on the
  * root as the panel's history (`panelHistoryOf`), in place of a list of fields.
- * Returns `{record, detach}`: `record()` on every apply.
+ * Returns `{record, canBack, canForward, detach}`: `record()` on every apply;
+ * `canBack()` / `canForward()` tell whether a step has somewhere to go — back
+ * is offered until a walk reaches the oldest search, since the list is only
+ * read once walking —, and `onChange` is called whenever they may have changed.
  *
  * @param {ShadowRoot} root
  * @param {{
@@ -221,9 +224,10 @@ function ensurePanelHistory(root, { zone, read, append, getRepo }) {
  *   read: (repo: string, zone: string) => Promise<string[]>,
  *   append: (repo: string, zone: string, entry: string) => Promise<unknown>,
  *   getRepo: () => Promise<string|null>,
+ *   onChange?: () => void,
  * }} options
  */
-export function attachSearchHistory(root, { zone, fields, read, append, getRepo }) {
+export function attachSearchHistory(root, { zone, fields, read, append, getRepo, onChange = () => {} }) {
   const names = Object.keys(fields);
   /** @type {string[]} no active repo: the searches last the session */
   const session = [];
@@ -281,7 +285,9 @@ export function attachSearchHistory(root, { zone, fields, read, append, getRepo 
   }
 
   const reset = () => {
+    if (walk === null) return;
     walk = null;
+    onChange();
   };
   const onEdit = () => {
     if (!filling) reset();
@@ -306,23 +312,28 @@ export function attachSearchHistory(root, { zone, fields, read, append, getRepo 
         if (walk.index === 0) return;
         walk.index -= 1;
         fill(walk.list[walk.index]);
+        onChange();
       }),
     next: () =>
       enqueue(async () => {
         if (!walk || walk.index >= walk.list.length) return;
         walk.index += 1;
         fill(walk.index === walk.list.length ? walk.draft : walk.list[walk.index]);
+        onChange();
       }),
     last: () =>
       enqueue(async () => {
         if (!walk || walk.index >= walk.list.length) return;
         walk.index = walk.list.length;
         fill(walk.draft);
+        onChange();
       }),
   };
   /** @type {any} */ (root).mfPanelHistory = handle;
 
   return {
+    canBack: () => walk === null || walk.index > 0,
+    canForward: () => walk !== null && walk.index < walk.list.length,
     async record() {
       reset();
       const entry = JSON.stringify(current());

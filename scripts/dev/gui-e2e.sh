@@ -1606,6 +1606,17 @@ scenario_history() {
     assert "history: ctrl+n outside a field walks back" \
         until_ok 10 reads "old finder query" "#finder-input"
     assert "history: to every zone as it was" until_ok 10 reads "" "#normal-input"
+    # The same by the ← and → of the finder bar.
+    if needs_clicks history; then
+        assert "history: ← walks the searches back" \
+            until_ok 10 click '#finder-bar button[data-nav="back"]'
+        assert "history: ...to the search before" \
+            until_ok 10 reads "older finder query" "#finder-input"
+        assert "history: → walks them forward" \
+            until_ok 10 click '#finder-bar button[data-nav="forward"]'
+        assert "history: ...to the zones as they were" \
+            until_ok 10 reads "old finder query" "#finder-input"
+    fi
     # Applying records the search.
     run metarecord-list:focus finder
     keys ctrl+p

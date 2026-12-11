@@ -14,7 +14,7 @@ import {
   composeQueryText,
 } from '/__finder.js';
 import { clipboardPaths, fileMenuItems, metarecordMenuItems, parentDir } from '/__file-actions.js';
-import { attachHistory, attachSearchHistory } from '/__history.js';
+import { attachHistory, attachSearchHistory, panelHistoryOf } from '/__history.js';
 import { createListCursor } from '/__list-cursor.js';
 import { createCatchup } from '/__watcher-settle.js';
 import { createBulkEdit } from './bulk-edit.js';
@@ -205,7 +205,19 @@ export async function mount(root, metafolder) {
     read: historyDeps.read,
     append: historyDeps.append,
     getRepo: historyDeps.getRepo,
+    onChange: () => updateNav(),
   });
+  // The ← and → of the finder bar, greyed out when a step has nowhere to go.
+  /** @param {string} name */
+  function navButton(name) {
+    return /** @type {HTMLButtonElement} */ (root.querySelector(`#finder-bar button[data-nav="${name}"]`));
+  }
+  function updateNav() {
+    navButton('back').disabled = !searchHistory.canBack();
+    navButton('forward').disabled = !searchHistory.canForward();
+  }
+  navButton('back').addEventListener('click', () => void panelHistoryOf(root)?.prev());
+  navButton('forward').addEventListener('click', () => void panelHistoryOf(root)?.next());
 
   // ── Query (two-zone editor, ./query-editor.js) ──────────────────────────
   const editor = createQueryEditor({

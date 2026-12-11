@@ -50,6 +50,10 @@ three back as that search left them; <<cmd "history:next">> walks forward again,
 what the zones held before the walk began. A search the zones hold already is passed
 over, as in a field: the first step after applying goes to the search before.
 
+The ''←'' and ''→'' at the right of the finder do the same. → is greyed out until a
+step back has been taken, ← once the walk is at the oldest search; before a walk,
+the searches are not read yet, so ← is offered.
+
 A step only fills the zones, as typing would: the finder filters as it changes, the
 queries wait to be applied (<<key "metarecord-list:apply-query" "p p">>). The columns
 and the order are not part of a search. Editing a zone, applying, or leaving a zone

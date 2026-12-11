@@ -21,6 +21,21 @@
         background: var(--mf-bg-raised, #26262e);
         border-bottom: 1px solid var(--mf-bg, #1e1e24);
       }
+      /* ← and →: the panel's history of searches */
+      #finder-bar button.nav {
+        flex: none;
+        font: inherit;
+        background: var(--mf-bg, #1e1e24);
+        color: var(--mf-fg, #d8d8e0);
+        border: 1px solid var(--mf-fg-dim, #8a8a96);
+        border-radius: 3px;
+        padding: 0 8px;
+        cursor: pointer;
+      }
+      #finder-bar button.nav:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
       /* Every text zone opens with one of these, a fixed width, so that the
          finder and the four editor fields start at the same column. */
       .zone-icon {
@@ -339,6 +354,8 @@
         title="Quick filter: each word must appear in order (osm over tree_ref paths, osmd over text). AND-ed with the query below."
       />
       <span id="finder-fields" class="finder-fields" title="fields the finder searches"></span>
+      <button class="nav" data-nav="back" title="Back to the search before (history:prev self)">←</button>
+      <button class="nav" data-nav="forward" title="Forward again (history:next self)" disabled>→</button>
     </div>
     <div id="query-editor" data-help-topic="focus-query">
       <div class="editor-row">

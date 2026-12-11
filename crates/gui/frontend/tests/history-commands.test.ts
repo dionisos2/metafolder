@@ -378,6 +378,7 @@ describe('self: the walk over the searches a panel applied', () => {
     const normal = field('normal');
     const inputs: string[] = [];
     finder.addEventListener('input', () => inputs.push(finder.value));
+    const changes: [boolean, boolean][] = [];
     const history = attachSearchHistory(root, {
       zone: 'test:searches',
       fields: { finder, simplified, normal },
@@ -388,9 +389,10 @@ describe('self: the walk over the searches a panel applied', () => {
         return true;
       },
       getRepo: async () => repo,
+      onChange: () => changes.push([history.canBack(), history.canForward()]),
     });
     const values = () => [finder.value, simplified.value, normal.value];
-    return { root, finder, simplified, normal, history, store, values, inputs };
+    return { root, finder, simplified, normal, history, store, values, inputs, changes };
   }
   const prev = (root: ShadowRoot) => runHistoryCommand('history:prev', 'self', document.body, root);
   const next = (root: ShadowRoot) => runHistoryCommand('history:next', 'self', document.body, root);
@@ -518,5 +520,30 @@ describe('self: the walk over the searches a panel applied', () => {
     await prev(p.root);
     expect(p.values()).toEqual(['f1', '', '']);
     expect(p.store).toEqual([]);
+  });
+
+  // What the panel's ← and → are greyed out by (doc "metarecord-list panel").
+  test('can go back until the oldest search, forward once gone back', async () => {
+    const p = makePanel([{ finder: 'a' }, { finder: 'b' }]);
+    expect(p.history.canBack()).toBe(true); // not walked yet: offered
+    expect(p.history.canForward()).toBe(false);
+    await prev(p.root);
+    expect(p.history.canBack()).toBe(true);
+    expect(p.history.canForward()).toBe(true);
+    await prev(p.root);
+    expect(p.history.canBack()).toBe(false);
+    await next(p.root);
+    await next(p.root);
+    expect(p.history.canForward()).toBe(false);
+  });
+
+  test('each step, and the end of a walk, is reported', async () => {
+    const p = makePanel([{ finder: 'a' }, { finder: 'b' }]);
+    await prev(p.root);
+    await prev(p.root);
+    expect(p.changes.at(-1)).toEqual([false, true]);
+    p.simplified.value = 'typed';
+    p.simplified.dispatchEvent(new Event('input'));
+    expect(p.changes.at(-1)).toEqual([true, false]);
   });
 });

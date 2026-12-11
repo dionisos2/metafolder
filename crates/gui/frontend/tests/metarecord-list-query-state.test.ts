@@ -322,3 +322,41 @@ describe('metarecord-list:apply-query', () => {
     expect(ranQueries(p.calls)).toHaveLength(1);
   });
 });
+
+// The ← and → of the finder bar: the panel's history of searches, as
+// history:prev self / history:next self (doc "Input history").
+describe('metarecord-list ← → buttons', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('[]', { status: 200 })),
+    );
+    document.body.replaceChildren();
+  });
+
+  test('walk the searches applied, greyed out at the ends of the walk', async () => {
+    const p = await mountPanel({});
+    (p.api as unknown as { history: { read: () => Promise<string[]> } }).history.read = async () => [
+      JSON.stringify({ finder: '', simplified: 'one', normal: '' }),
+      JSON.stringify({ finder: '', simplified: 'two', normal: '' }),
+    ];
+    const root = p.queryInput.getRootNode() as ShadowRoot;
+    const nav = (name: string) =>
+      root.querySelector(`#finder-bar button[data-nav="${name}"]`) as HTMLButtonElement;
+    expect(nav('back').disabled).toBe(false);
+    expect(nav('forward').disabled).toBe(true);
+
+    nav('back').click();
+    await settle();
+    expect(p.queryInput.value).toBe('two');
+    nav('back').click();
+    await settle();
+    expect(p.queryInput.value).toBe('one');
+    expect(nav('back').disabled).toBe(true);
+    expect(nav('forward').disabled).toBe(false);
+
+    nav('forward').click();
+    await settle();
+    expect(p.queryInput.value).toBe('two');
+  });
+});

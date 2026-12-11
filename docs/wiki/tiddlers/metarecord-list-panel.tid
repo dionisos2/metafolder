@@ -29,7 +29,9 @@ error is shown under the field it comes from — the simplified query's (its
 expansion, or the parse of that expansion) under the simplified query, the normal
 DSL's under the normal DSL. The finder, the simplified query and the
 normal DSL each keep a history, recorded when you apply and not at each debounced run
-([[Input history]]).
+([[Input history]]). The panel's own history is of the three together, the searches
+applied: the ''←'' and ''→'' at the right of the finder walk it, as
+<<key "history:prev self" Ctrl+P>> and <<key "history:next self" Ctrl+N>> do.
 
 |!Key |!Does |
 |<<key "metarecord-list:focus finder" "/">>, <<key "metarecord-list:focus simplified" "p e">>, <<key "metarecord-list:focus normal" "p q">> |edit the finder, the simplified query, the normal DSL, keeping what it holds |
