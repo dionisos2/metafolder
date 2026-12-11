@@ -297,3 +297,46 @@ describe('scroll position', () => {
     expect(scroll.scrollTop).toBe(0);
   });
 });
+
+describe('the navigation buttons', () => {
+  const nav = (root: ShadowRoot, name: string) =>
+    root.querySelector(`button[data-nav="${name}"]`) as HTMLButtonElement;
+
+  test('back, forward and up are greyed out with nowhere to go', async () => {
+    const { root, show } = await mountHelp();
+    await show('documentation');
+    expect(nav(root, 'back').disabled).toBe(true);
+    expect(nav(root, 'forward').disabled).toBe(true);
+    expect(nav(root, 'up').disabled).toBe(true);
+  });
+
+  test('back and forward walk the history, and grey out at its ends', async () => {
+    const { root, content, show } = await mountHelp();
+    await show('documentation');
+    await show('gui');
+    expect(nav(root, 'back').disabled).toBe(false);
+    nav(root, 'back').click();
+    expect(content.textContent).toBe('page documentation');
+    expect(nav(root, 'back').disabled).toBe(true);
+    expect(nav(root, 'forward').disabled).toBe(false);
+    nav(root, 'forward').click();
+    expect(content.textContent).toBe('page gui');
+    expect(nav(root, 'forward').disabled).toBe(true);
+  });
+
+  test('up goes to the topic the page belongs to', async () => {
+    const { root, content, show } = await mountHelp();
+    await show('help panel');
+    expect(nav(root, 'up').disabled).toBe(false);
+    nav(root, 'up').click();
+    expect(content.textContent).toBe('page gui');
+  });
+
+  test('back is offered from a search, up is not', async () => {
+    const { root, show } = await mountHelp();
+    await show('gui');
+    await show('#page');
+    expect(nav(root, 'back').disabled).toBe(false);
+    expect(nav(root, 'up').disabled).toBe(true);
+  });
+});

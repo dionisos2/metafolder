@@ -31,11 +31,31 @@
       #placeholder.hidden {
         display: none;
       }
+      /* back and forward, then the uuid and version of the record shown */
+      #nav-line {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 8px 8px 0;
+      }
+      #nav-line button.nav {
+        font: inherit;
+        background: var(--mf-bg, #1e1e24);
+        color: var(--mf-fg, #d8d8e0);
+        border: 1px solid var(--mf-fg-dim, #8a8a96);
+        border-radius: 3px;
+        padding: 0 8px;
+        cursor: pointer;
+      }
+      #nav-line button.nav:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
       .metarecord-head {
         font-family: var(--mf-font-mono, monospace);
         color: var(--mf-fg-dim, #8a8a96);
         font-size: 0.85em;
-        margin-bottom: 8px;
       }
       /* unavailable metarecord: its volume is not mounted — not a deletion,
          so never the error red nor the orphan purple (doc "Unmounted volumes in the GUI") */
@@ -170,13 +190,17 @@
     </style>
   </head>
   <body>
+    <div id="nav-line">
+      <button class="nav" data-nav="back" title="Back (history:prev self)" disabled>←</button>
+      <button class="nav" data-nav="forward" title="Forward (history:next self)" disabled>→</button>
+      <span class="metarecord-head" id="metarecord-head"></span>
+    </div>
     <div id="placeholder">
       <p>No metarecord selected</p>
       <button id="new-metarecord-placeholder">New metarecord</button>
     </div>
 
     <div id="content" class="hidden">
-      <div class="metarecord-head" id="metarecord-head"></div>
       <div id="mount-note" hidden></div>
       <div id="orphan-note" hidden></div>
       <div id="watch-note" hidden></div>

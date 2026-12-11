@@ -2503,6 +2503,11 @@ scenario_help_keys() {
     keys ctrl+n
     assert "help-keys: Ctrl+N goes forward again" \
         until_ok 10 reads "panel" "#help-search"
+    # The same by the buttons before the box: ← back, ↑ up to the topic.
+    assert "help-keys: ← goes back" until_ok 10 click '#help-search-line button[data-nav="back"]'
+    assert "help-keys: ...to the page before" until_ok 10 reads "help-panel" "#help-search"
+    assert "help-keys: ↑ goes up" until_ok 10 click '#help-search-line button[data-nav="up"]'
+    assert "help-keys: ...to the topic" until_ok 10 reads "panel" "#help-search"
     # `p E`: the panel's field, edited from empty (doc "Choosing keybindings").
     keys p shift+e
     # Emptied and focused in one step: typed earlier, the letters would be keys.

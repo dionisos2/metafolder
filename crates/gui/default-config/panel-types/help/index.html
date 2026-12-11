@@ -22,7 +22,27 @@
         border-bottom: 1px solid var(--mf-border, #34343e);
         background: var(--mf-bg-raised, #26262e);
       }
+      #help-search-line {
+        display: flex;
+        gap: 4px;
+      }
+      #help-search-line button.nav {
+        flex: none;
+        font: inherit;
+        background: var(--mf-bg, #1e1e24);
+        color: var(--mf-fg, #d8d8e0);
+        border: 1px solid var(--mf-fg-dim, #8a8a96);
+        border-radius: 3px;
+        padding: 0 8px;
+        cursor: pointer;
+      }
+      #help-search-line button.nav:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
       #help-search {
+        flex: 1;
+        min-width: 0;
         width: 100%;
         box-sizing: border-box;
         padding: 5px 7px;
@@ -179,7 +199,12 @@
   </head>
   <body data-help-topic="help panel">
     <div id="help-search-row">
-      <input id="help-search" type="text" placeholder="search help (or a topic name; #text forces search)" />
+      <div id="help-search-line">
+        <button class="nav" data-nav="back" title="Back (history:prev self)" disabled>←</button>
+        <button class="nav" data-nav="forward" title="Forward (history:next self)" disabled>→</button>
+        <button class="nav" data-nav="up" title="Up to the page's topic (cursor:parent self)" disabled>↑</button>
+        <input id="help-search" type="text" placeholder="search help (or a topic name; #text forces search)" />
+      </div>
       <div id="help-hint"></div>
       <label id="help-options"><input id="help-dev" type="checkbox" /> include developer documentation in the search</label>
     </div>

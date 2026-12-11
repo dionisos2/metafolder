@@ -221,3 +221,44 @@ describe('metarecord-detail history', () => {
     expect(store.get('selected_metarecord')).toEqual({ uuid: 'ccc', repo: REPO });
   });
 });
+
+describe('metarecord-detail ← → buttons', () => {
+  const nav = (root: ShadowRoot, name: string) =>
+    root.querySelector(`button[data-nav="${name}"]`) as HTMLButtonElement;
+
+  test('walk the history, greyed out at its ends', async () => {
+    const { subscriptions, root, store } = await mountPanel('aaa');
+    const select = async (uuid: string) => {
+      store.set('selected_metarecord', { uuid, repo: REPO });
+      subscriptions.get('selected_metarecord')?.({ uuid, repo: REPO });
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    await select('aaa');
+    expect(nav(root, 'back').disabled).toBe(true);
+    expect(nav(root, 'forward').disabled).toBe(true);
+    await select('bbb');
+    expect(nav(root, 'back').disabled).toBe(false);
+
+    nav(root, 'back').click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(store.get('selected_metarecord')).toEqual({ uuid: 'aaa', repo: REPO });
+    await select('aaa'); // the move comes back through the listener
+    expect(nav(root, 'back').disabled).toBe(true);
+    expect(nav(root, 'forward').disabled).toBe(false);
+
+    nav(root, 'forward').click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(store.get('selected_metarecord')).toEqual({ uuid: 'bbb', repo: REPO });
+    await select('bbb');
+    expect(nav(root, 'forward').disabled).toBe(true);
+  });
+
+  test('back is offered once the selection is cleared', async () => {
+    const { subscriptions, root, store } = await mountPanel('aaa');
+    await new Promise((r) => setTimeout(r, 0));
+    store.set('selected_metarecord', null);
+    subscriptions.get('selected_metarecord')?.(null);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(nav(root, 'back').disabled).toBe(false);
+  });
+});

@@ -70,8 +70,8 @@ starts empty with the panel.
 
 |!Panel |!Its history |
 |[[viewer panel]] |the files, folders and nodes shown, without moving the selection; the ''←'' and ''→'' of its path bar do the same |
-|[[help panel]] |the pages shown, each scrolled where it was left; a search is not a step. The search box keeps its own history, for <<cmd "history:prev">> in it |
-|[[metarecord-detail panel]] |the metarecords shown, however each was reached; a step moves the workspace's selection |
+|[[help panel]] |the pages shown, each scrolled where it was left; a search is not a step. The search box keeps its own history, for <<cmd "history:prev">> in it; the ''←'' and ''→'' before the box do the same |
+|[[metarecord-detail panel]] |the metarecords shown, however each was reached; a step moves the workspace's selection; the ''←'' and ''→'' before its head do the same |
 
 Each had commands of its own until December 2026 — `viewer:history`, `help:back` and
 `help:forward`, `metarecord:back`; the user's keybindings are converted

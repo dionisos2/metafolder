@@ -146,6 +146,24 @@ export async function mount(root, metafolder) {
     if (visitedAt < visited.length - 1) revisit(visited.length - 1);
   }
 
+  // The ← → ↑ buttons before the box: what history:prev self, history:next
+  // self and cursor:parent self do, greyed out when there is nowhere to go.
+  /** @param {string} name */
+  function navButton(name) {
+    return /** @type {HTMLButtonElement} */ (root.querySelector(`button[data-nav="${name}"]`));
+  }
+  function upTarget() {
+    return shownPage === null ? null : parentPage(manifest, shownPage);
+  }
+  function updateNav() {
+    navButton('back').disabled = !(visitedAt > 0 || (visitedAt === 0 && shownPage !== visited[0]?.id));
+    navButton('forward').disabled = visitedAt >= visited.length - 1;
+    navButton('up').disabled = upTarget() === null;
+  }
+  navButton('back').addEventListener('click', () => back());
+  navButton('forward').addEventListener('click', () => forward());
+  navButton('up').addEventListener('click', () => goUp());
+
   /** @param {string} id @param {boolean} [record] false when walking the history */
   function showPage(id, record = true) {
     const raw = html.get(id);
@@ -159,6 +177,7 @@ export async function mount(root, metafolder) {
       remember(id);
     }
     shownPage = id;
+    updateNav();
     results.hidden = true;
     results.replaceChildren();
     content.hidden = false;
@@ -234,6 +253,7 @@ export async function mount(root, metafolder) {
   function showGrep(term) {
     leavePage();
     shownPage = null;
+    updateNav();
     scroll.scrollTop = 0;
     shownHits = [];
     resultCursor = -1;
@@ -266,6 +286,12 @@ export async function mount(root, metafolder) {
     const row = shownHits[i]?.row;
     row?.classList.add('selected');
     row?.scrollIntoView({ block: 'nearest' });
+  }
+
+  // Up to the topic the page belongs to (`cursor:parent self`).
+  function goUp() {
+    const parent = upTarget();
+    if (parent) open(parent.id);
   }
 
   // Open a page directly (used by result rows and in-page links): also reflect
@@ -367,10 +393,7 @@ export async function mount(root, metafolder) {
       if (hit) open(hit.id);
       return hit !== undefined;
     },
-    parent: () => {
-      const parent = shownPage === null ? null : parentPage(manifest, shownPage);
-      if (parent) open(parent.id);
-    },
+    parent: () => goUp(),
   });
 
   hint.textContent = 'Type a topic (e.g. queries, file-manager) or a search term; prefix with # to force search.';

@@ -31,6 +31,9 @@ The box behaves like the query fields of the [[metarecord-list panel]]:
 |<<key "history:prev self" Ctrl+P>> |back to the page shown before, as in a browser, scrolled where it was left (a page newly opened starts at its top); a search is not a step: back from one is the page it was typed over. It is the panel's history ([[Input history]]): in the box, `Ctrl+P` recalls the searches typed instead |
 |<<key "history:next self" Ctrl+N>> |forward again, after going back |
 |<<key "cursor:parent self" "Alt+↑">> |up to the page's topic — the page of its first tag ([[Generic panel commands]]) |
+
+The ''←'', ''→'' and ''↑'' buttons before the box do the same as the last three, and
+are greyed out when there is nowhere to go.
 |<<key "hints:open" "l">> |label what can be clicked with letters, links included, to follow one ([[Hints]]) |
 
 Out of the box, the panel has a cursor ([[Generic panel commands]]):

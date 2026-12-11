@@ -8,7 +8,10 @@ Takes a panel up one level: the focused panel with `self`, the panel type named 
 |!Panel |!Goes to |
 |[[file-manager panel]] |the parent of the directory displayed; at the repository root it is refused while ''constrain to repo root'' is checked |
 |[[path-ref panel]] |the parent of the node it is in |
+|[[help panel]] |the page of the page's topic, its first tag |
 |[[log panel]] |the level above the log context it is in, the cursor on the row it came out of; at the units of work, nothing |
 |[[viewer panel]] |the folder holding the file shown, or out of a folder or a node gone into; as far as the selected node in a tree. Before December 2026 it was `viewer:back` |
+
+Each of these panels has a ''↑'' button doing the same, greyed out (or refused) when there is no level above.
 
 Going ''back'' — to the page, the metarecord or the file shown before — is not a parent: it is the panel's history, [[history:prev]] ([[Input history]]).

@@ -302,7 +302,11 @@ export async function mount(root, metafolder) {
     watchBtn.hidden = metarecord === null;
     watchBtn.textContent = notes.needsWatch() ? 'Watch and reconcile' : 'Reconcile';
     byId(root, 'delete-metarecord', HTMLButtonElement).disabled = metarecord === null;
-    if (!hasContent) return;
+    updateNav();
+    if (!hasContent) {
+      metarecordHead.replaceChildren();
+      return;
+    }
 
     // `hasContent` above already established this, but only through a variable.
     const loaded = metarecord;
@@ -860,6 +864,17 @@ export async function mount(root, metafolder) {
     const now = /** @type {Selection|null} */ (await workspace.get('selected_metarecord'));
     if (now?.uuid !== target.uuid) navHistory.cancel();
   }
+  // The ← → buttons before the head, greyed out when there is nowhere to go.
+  /** @param {string} name */
+  function navButton(name) {
+    return /** @type {HTMLButtonElement} */ (root.querySelector(`button[data-nav="${name}"]`));
+  }
+  function updateNav() {
+    navButton('back').disabled = !navHistory.canGoBack();
+    navButton('forward').disabled = !navHistory.canGoForward();
+  }
+  navButton('back').addEventListener('click', () => void walkHistory('back'));
+  navButton('forward').addEventListener('click', () => void walkHistory('forward'));
   /** @type {any} */ (root).mfPanelHistory = {
     prev: () => walkHistory('back'),
     next: () => walkHistory('forward'),
@@ -1074,6 +1089,7 @@ export async function mount(root, metafolder) {
     // Every move of the selection passes here, wherever it came from (a ref
     // click, a list row, a script) — the one place the back trail can see them.
     navHistory.record(current, next);
+    updateNav();
     current = next;
     void load();
   });
