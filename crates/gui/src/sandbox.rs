@@ -5,6 +5,7 @@
 
 use std::ffi::OsString;
 
+#[cfg(target_os = "linux")]
 use metafolder_core::sandbox::smoke_test;
 pub use metafolder_core::sandbox::{available, command, Limits, Scratch, Spec};
 

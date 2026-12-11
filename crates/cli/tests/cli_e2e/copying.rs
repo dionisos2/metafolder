@@ -104,6 +104,7 @@ fn test_copy_refuses_a_directory_with_no_record() {
     assert!(file.exists() && !root.join("elsewhere/film.mkv").exists());
 }
 
+#[cfg(unix)] // a read-only directory is a Unix mode
 #[test]
 fn test_copy_takes_its_record_back_when_the_file_cannot_move() {
     use std::os::unix::fs::PermissionsExt as _;
