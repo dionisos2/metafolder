@@ -21,14 +21,22 @@
         height: 100%;
         font-size: 13px;
       }
+      /* The path, then the buttons below it. */
       #path-bar {
         display: flex;
-        gap: 8px;
-        align-items: center;
+        flex-direction: column;
+        gap: 4px;
         padding: 4px 8px;
         background: var(--mf-bg-raised, #26262e);
         font-family: var(--mf-font-mono, monospace);
         font-size: 0.85em;
+      }
+      #path-bar .path-line,
+      #path-bar .nav-line {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        min-width: 0;
       }
       #path-bar select {
         flex: 1;

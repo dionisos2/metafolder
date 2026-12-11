@@ -759,7 +759,7 @@ scenario_viewer_nav() {
     select_path "$REPO_DIR/b.txt"
 
     needs_clicks viewer-nav || return 0
-    local bar='#path-bar > span'
+    local bar='#path-bar .path-line > span'
     assert "viewer-nav: the path bar shows the file" until_ok 10 reads "$REPO_DIR/b.txt" "$bar"
     assert "viewer-nav: ← goes back to the file before" \
         until_ok 10 click '#path-bar button[data-nav="back"]'

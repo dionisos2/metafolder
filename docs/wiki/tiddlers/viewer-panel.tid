@@ -21,7 +21,7 @@ It was called the `file` panel until October 2026: `file:` now names the command
 that act on files from any panel, and the viewer's own commands are `viewer:…`.
 
 Its path is in the bar at the top. A metarecord that has several paths gets a
-drop-down there, to choose which one is previewed. Before it, four buttons: ''←''
+drop-down there, to choose which one is previewed. Below it, four buttons: ''←''
 and ''→'', back and forward through what the panel has shown (below), ''↑'', up one
 level, and ''◎'', back to the selection; each is greyed out when there is nowhere to
 go.

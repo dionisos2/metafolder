@@ -689,20 +689,29 @@ export async function mount(root, metafolder) {
     if (view !== null) history.visit(view);
   }
 
+  // The path on its own line, the buttons on the one below it.
+  function navLine() {
+    return el('div', { class: 'nav-line' }, ...navButtons());
+  }
+
   function renderPathBar() {
     if (showingNode()) {
       pathBar.hidden = shownNode === null;
       if (shownNode === null) return;
       pathBar.replaceChildren(
-        ...navButtons(),
-        el('span', { class: 'node-field' }, shownNode.field),
-        el('span', {}, shownNode.path),
+        el(
+          'div',
+          { class: 'path-line' },
+          el('span', { class: 'node-field' }, shownNode.field),
+          el('span', {}, shownNode.path),
+        ),
+        navLine(),
       );
       return;
     }
     pathBar.hidden = false;
-    /** @type {HTMLElement[]} */
-    const children = navButtons();
+    /** @type {HTMLElement} */
+    let path;
     if (localPath === null && paths.length > 1) {
       // Metarecord reachable at several locations: pick which one to preview.
       const select = el(
@@ -721,11 +730,11 @@ export async function mount(root, metafolder) {
           el('option', { value: String(index), selected: index === activeIndex }, path),
         ),
       );
-      children.push(select);
+      path = select;
     } else {
-      children.push(el('span', {}, viewedPath() ?? ''));
+      path = el('span', {}, viewedPath() ?? '');
     }
-    pathBar.replaceChildren(...children);
+    pathBar.replaceChildren(el('div', { class: 'path-line' }, path), navLine());
   }
 
   /** @type {{audio: boolean, video: boolean, missing: string[]}|null} */

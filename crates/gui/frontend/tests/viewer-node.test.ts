@@ -347,6 +347,17 @@ describe('viewer panel — path bar and history', () => {
     expect(pathBar.textContent).toContain('/repo/notes.txt');
   });
 
+  test('the path is on a line of its own, above the buttons', async () => {
+    const { pathBar, select } = await mounted(notes);
+    const lines = () => [...pathBar.children].map((line) => line.className);
+    expect(lines()).toEqual(['path-line', 'nav-line']);
+    expect(pathBar.querySelector('.path-line')!.textContent).toBe('/repo/notes.txt');
+    expect(pathBar.querySelector('.nav-line button[data-nav="back"]')).not.toBeNull();
+    await select([], 'sport');
+    expect(lines()).toEqual(['path-line', 'nav-line']);
+    expect(pathBar.querySelector('.path-line')!.textContent).toBe('pathsport');
+  });
+
   test('the bar comes back for a file after a node was shown', async () => {
     const { pathBar, select } = await mounted({ selected_metarecord: { uuid: 'sport', repo: 'r' } });
     await select(['/repo/notes.txt'], 'file');
